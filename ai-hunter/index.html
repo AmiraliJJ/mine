@@ -686,6 +686,9 @@
     shake = 0; flash = 0; hitStop = 0; targetBot = null;
     player.x = W / 2; player.y = H / 2;
     player.invuln = 0; player.recoil = 0; player.walkPhase = 0; player.moving = false;
+    window.__revivedThisRun = false;
+    const rb = document.getElementById("tgReviveBtn");
+    if (rb && window.__adsgramReady) rb.style.display = "block";
     clearJoy();
     clearFire();
     bullets.length = 0; bots.length = 0; particles.length = 0;
@@ -709,6 +712,38 @@
   }
   startBtn.addEventListener('click', startGame);
   retryBtn.addEventListener('click', startGame);
+
+  // True mid-run Revive for AdsGram Rewarded Ad (keeps wave, score & kills!)
+  window.__aiHunterRevive = function () {
+    if (window.__revivedThisRun) return false;
+    window.__revivedThisRun = true;
+    hp = Math.max(50, Math.round(maxHp * 0.55));
+    player.invuln = 3.5;
+    // Push back & clear threats right next to player for fair recovery
+    for (let i = bots.length - 1; i >= 0; i--) {
+      const b = bots[i];
+      const dx = b.x - player.x, dy = b.y - player.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 170) {
+        if (!b.boss) {
+          spawnParticles(b.x, b.y, "#38bdf8", 8, 220);
+          bots.splice(i, 1);
+        } else {
+          const ang = Math.atan2(dy || 1, dx || 1);
+          b.x = Math.max(40, Math.min(W - 40, player.x + Math.cos(ang) * 210));
+          b.y = Math.max(100, Math.min(H - 100, player.y + Math.sin(ang) * 210));
+        }
+      }
+    }
+    if (typeof rings !== "undefined") rings.push({ x: player.x, y: player.y, r: 16, maxR: 190, life: 0.45, color: "#38bdf8" });
+    hpBar.style.width = Math.max(0, Math.min(100, (hp / maxHp) * 100)) + "%";
+    hpBar.style.background = "linear-gradient(90deg, #38bdf8, #86efac)";
+    state = "play";
+    overOverlay.classList.add("hidden");
+    showBanner("REVIVED!", "3.5s SHIELD ACTIVE!");
+    beep(440, 880, 0.22, "triangle", 0.09);
+    return true;
+  };
 
   function spawnParticles(x, y, color, count, speed) {
     for (let i = 0; i < count; i++) {
@@ -921,6 +956,8 @@
     finalKills.textContent = String(kills);
     finalWave.textContent = String(wave);
     newBestTag.style.display = isNew ? 'inline-block' : 'none';
+    const rbOver = document.getElementById("tgReviveBtn");
+    if (rbOver) rbOver.style.display = (window.__adsgramReady && !window.__revivedThisRun) ? "block" : "none";
     overOverlay.classList.remove('hidden');
     beep(260, 65, 0.42, 'sawtooth', 0.09);
   }
@@ -1668,16 +1705,19 @@
   try {
     if (ADSGRAM_BLOCK_ID && window.Adsgram && typeof window.Adsgram.init === "function") {
       adsCtrl = window.Adsgram.init({ blockId: ADSGRAM_BLOCK_ID });
+      window.__adsgramReady = true;
       const btn = document.getElementById("tgReviveBtn");
       if (btn) {
         btn.style.display = "block";
         btn.addEventListener("click", function () {
-          if (!adsCtrl) return;
+          if (!adsCtrl || window.__revivedThisRun) return;
           btn.disabled = true;
           adsCtrl.show().then(function () {
             btn.disabled = false;
-            const retry = document.getElementById("retryBtn");
-            if (retry) retry.click();
+            btn.style.display = "none";
+            if (typeof window.__aiHunterRevive === "function") {
+              window.__aiHunterRevive();
+            }
           }).catch(function () {
             btn.disabled = false;
           });
