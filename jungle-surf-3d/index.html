@@ -7,8 +7,8 @@
 <meta name="theme-color" content="#0e6fb8">
 <meta name="description" content="Jungle Surf 3D — ride a pink surfboard down a bright azure jungle river, launch off ramps and glide through boost rings.">
 <title>Jungle Surf 3D</title>
-<!-- Jungle Surf 3D v3 — azure blue river, pixel sun, high-contrast obstacles, accelerating tropical tune -->
-<meta name="game-version" content="jungle-surf-3d-v3">
+<!-- Jungle Surf 3D v3.1 — truly endless river, banks & scenery (rolling world), azure blue river, pixel sun, high-contrast obstacles -->
+<meta name="game-version" content="jungle-surf-3d-v3.1">
 <style>
   :root{
     --pink:#ff4fa3; --pink-d:#c2226f; --amber:#ffc233; --amber-d:#b47a00;
@@ -960,21 +960,16 @@ const waterUniforms = {
   uFogNear:{ value:52 },
   uFogFar:{ value:232 }
 };
-(function buildWater(){
-  const zStart = 40, zEnd = -6200, step = 6, cols = 16;
-  const rows = Math.floor((zStart - zEnd)/step) + 1;
+const waterRibbon = (function buildWater(){
+  // v3.1 ENDLESS river: compact rolling ribbon (zBehind 60 m behind the anchor .. zAhead 384 m ahead).
+  // Vertex rows are re-evaluated against the exact world-anchored riverX(z) every time the player
+  // crosses a 24 m anchor, so the river, shader pattern (vW.z), and everything placed on riverX(z)
+  // stay 100% aligned forever — no seams, no 6,200 m cliff, tiny memory footprint.
+  const step = 6, cols = 16, zBehind = 60, zAhead = 384;
+  const rows = Math.floor((zBehind + zAhead)/step) + 1;
   const pos = new Float32Array(rows*cols*3);
   const uv = new Float32Array(rows*cols*2);
   const idx = [];
-  for(let r=0;r<rows;r++){
-    const z = zStart - r*step, cx = riverX(z);
-    const half = RIVER_HALF + 0.9;
-    for(let c=0;c<cols;c++){
-      const u = c/(cols-1), i = r*cols + c;
-      pos[i*3] = cx + (u*2-1)*half; pos[i*3+1] = 0; pos[i*3+2] = z;
-      uv[i*2] = u; uv[i*2+1] = z*0.05;
-    }
-  }
   for(let r=0;r<rows-1;r++) for(let c=0;c<cols-1;c++){
     const a = r*cols+c, b = a+1, d = a+cols, e = d+1;
     idx.push(a,d,b, b,d,e);
@@ -983,7 +978,23 @@ const waterUniforms = {
   geo.setAttribute('position', new THREE.BufferAttribute(pos,3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uv,2));
   geo.setIndex(idx);
-  geo.computeBoundingSphere();
+  let builtAnchor = null;
+  function rebuild(anchorZ){
+    if(anchorZ === builtAnchor) return;
+    builtAnchor = anchorZ;
+    const zStart = anchorZ + zBehind, half = RIVER_HALF + 0.9;
+    for(let r=0;r<rows;r++){
+      const z = zStart - r*step, cx = riverX(z);
+      for(let c=0;c<cols;c++){
+        const u = c/(cols-1), i = r*cols + c;
+        pos[i*3] = cx + (u*2-1)*half; pos[i*3+1] = 0; pos[i*3+2] = z;
+        uv[i*2] = u; uv[i*2+1] = z*0.05;
+      }
+    }
+    geo.attributes.position.needsUpdate = true;
+    geo.attributes.uv.needsUpdate = true;
+  }
+  rebuild(0);
   const mat = new THREE.ShaderMaterial({
     uniforms: waterUniforms, fog:false, side:THREE.DoubleSide,
     vertexShader:[
@@ -1032,52 +1043,68 @@ const waterUniforms = {
   const water = new THREE.Mesh(geo, mat);
   water.frustumCulled = false;
   scene.add(water);
+  return { rebuild: rebuild, rows: rows, cols: cols, get anchor(){ return builtAnchor; }, mesh: water };
 })();
 
 /* =====================================================================
    JUNGLE BANKS (low-poly ribbon with vertex colors)
    ===================================================================== */
+const bankRibbons = [];
 (function buildBanks(){
-  const zStart = 40, zEnd = -3200, step = 6;
+  // v3.1 ENDLESS riverbanks: same compact rolling window as the water ribbon (shared 24 m anchors).
+  const step = 6, zBehind = 60, zAhead = 384;
   const dArr = [0, .05, .12, .20, .30, .42, .56, .72, .90, 1.12, 1.45, 1.95];
-  const rows = Math.floor((zStart - zEnd)/step) + 1, cols = dArr.length;
+  const rows = Math.floor((zBehind + zAhead)/step) + 1, cols = dArr.length;
   for(const s of [-1, 1]){
     const pos = new Float32Array(rows*cols*3);
     const col = new Float32Array(rows*cols*3);
     const idx = [];
-    for(let r=0;r<rows;r++){
-      const z = zStart - r*step, cx = riverX(z);
-      for(let c=0;c<cols;c++){
-        const d = dArr[c], i = r*cols + c;
-        const x = cx + s*(RIVER_HALF + 0.35 + d*BANK_W);
-        const y = bankY(z, s, d);
-        pos[i*3] = x; pos[i*3+1] = y; pos[i*3+2] = z;
-        const n = hash(Math.floor(z*0.31)*1.7 + s*11.3 + c*3.1);
-        const n2 = hash(Math.floor(z*0.07)*0.9 + s*4.1 + c*1.9);
-        let cr, cg, cb;
-        if(d < 0.06){ cr = 0.19 + n*0.06; cg = 0.16 + n*0.04; cb = 0.09; }
-        else if(d < 0.2){ cr = 0.12 + n*0.07; cg = 0.34 + n*0.12; cb = 0.11 + n*0.04; }
-        else if(d < 0.9){ cr = 0.06 + n*0.10 + n2*0.03; cg = 0.30 + n*0.18; cb = 0.09 + n*0.07; }
-        else { cr = 0.05 + n*0.06; cg = 0.24 + n*0.14; cb = 0.08 + n*0.06; }
-        col[i*3] = cr; col[i*3+1] = cg; col[i*3+2] = cb;
-      }
-    }
     for(let r=0;r<rows-1;r++) for(let c=0;c<cols-1;c++){
       const a = r*cols+c, b = a+1, d2 = a+cols, e = d2+1;
       if(s > 0) idx.push(a,d2,b, b,d2,e); else idx.push(a,b,d2, b,e,d2);
     }
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos,3));
-    geo.setAttribute('color', new THREE.BufferAttribute(col,3));
-    geo.setIndex(idx); geo.computeVertexNormals();
+    const posAttr = new THREE.BufferAttribute(pos,3);
+    const colAttr = new THREE.BufferAttribute(col,3);
+    geo.setAttribute('position', posAttr);
+    geo.setAttribute('color', colAttr);
+    geo.setIndex(idx);
+    let builtAnchor = null;
+    function rebuild(anchorZ){
+      if(anchorZ === builtAnchor) return;
+      builtAnchor = anchorZ;
+      const zStart = anchorZ + zBehind;
+      for(let r=0;r<rows;r++){
+        const z = zStart - r*step, cx = riverX(z);
+        for(let c=0;c<cols;c++){
+          const d = dArr[c], i = r*cols + c;
+          const x = cx + s*(RIVER_HALF + 0.35 + d*BANK_W);
+          const y = bankY(z, s, d);
+          pos[i*3] = x; pos[i*3+1] = y; pos[i*3+2] = z;
+          const n = hash(Math.floor(z*0.31)*1.7 + s*11.3 + c*3.1);
+          const n2 = hash(Math.floor(z*0.07)*0.9 + s*4.1 + c*1.9);
+          let cr, cg, cb;
+          if(d < 0.06){ cr = 0.19 + n*0.06; cg = 0.16 + n*0.04; cb = 0.09; }
+          else if(d < 0.2){ cr = 0.12 + n*0.07; cg = 0.34 + n*0.12; cb = 0.11 + n*0.04; }
+          else if(d < 0.9){ cr = 0.06 + n*0.10 + n2*0.03; cg = 0.30 + n*0.18; cb = 0.09 + n*0.07; }
+          else { cr = 0.05 + n*0.06; cg = 0.24 + n*0.14; cb = 0.08 + n*0.06; }
+          col[i*3] = cr; col[i*3+1] = cg; col[i*3+2] = cb;
+        }
+      }
+      posAttr.needsUpdate = true; colAttr.needsUpdate = true;
+      geo.computeVertexNormals();
+    }
+    rebuild(0);
     const mat = new THREE.MeshLambertMaterial({ vertexColors:true, flatShading:true, side:THREE.DoubleSide });
     const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; scene.add(mesh);
+    bankRibbons.push({ rebuild: rebuild, mesh: mesh, get anchor(){ return builtAnchor; } });
   }
 })();
 
 /* =====================================================================
    DISTANT JUNGLE RIDGES (fog-tinted silhouettes)
    ===================================================================== */
+const ridges = [];
 (function buildRidges(){
   function ridge(zDist, baseH, amp, colHex){
     const pts = []; const N = 30; const w = 520;
@@ -1091,7 +1118,7 @@ const waterUniforms = {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos,3)); g.setIndex(idx); g.computeVertexNormals();
     const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color:colHex, fog:true }));
-    m.frustumCulled = false; m.userData = { zDist:zDist }; scene.add(m);
+    m.frustumCulled = false; m.userData = { zDist:zDist }; scene.add(m); ridges.push(m);
     return m;
   }
   ridge(-330, 26, 16, 0x7fae7c);
@@ -1106,7 +1133,10 @@ const tmpColor = new THREE.Color();
 let inst = null;
 let scZ = 24;
 let scCounts = {};
-let instCap = { trunk: 1700, frond: 9000, canopy: 5200, bush: 2200, rock: 1400, lily: 900 };
+let scTotals = {};
+// v3.1: capacities sized to hold ~1,200-2,000 m of world per kind, so the ring buffer only ever
+// overwrites instances far behind the camera (well beyond the 232 m fog), while staying light on mobile.
+let instCap = { trunk: 500, frond: 2400, canopy: 1000, bush: 500, rock: 350, lily: 320 };
 
 function makeInstanced(geo, mat, cap){
   const m = new THREE.InstancedMesh(geo, mat, cap);
@@ -1142,7 +1172,7 @@ function buildScenery(){
     rock: makeInstanced(rockGeo, rockMat, instCap.rock),
     lily: makeInstanced(lilyGeo, lilyMat, instCap.lily)
   };
-  for(const k in inst) scCounts[k] = 0;
+  for(const k in inst){ scCounts[k] = 0; scTotals[k] = 0; }
 
   const GREENS = [0x2f8f3e, 0x3fae4a, 0x57c455, 0x24733a, 0x6fd45e, 0x1f6a35];
   const DARKGREENS = [0x1f6a35, 0x24733a, 0x2f8f3e, 0x2a7d3c];
@@ -1150,12 +1180,15 @@ function buildScenery(){
   const TRUNKS = [0x8a6a45, 0x7a5c3a, 0x9a7a52, 0x6d5233];
 
   function add(kind, px,py,pz, rx,ry,rz, sx,sy,sz, colorHex){
-    const m = inst[kind]; const i = scCounts[kind];
-    if(i >= m.instanceMatrix.count) return;
+    // v3.1 ENDLESS scenery: ring buffer per instanced pool. Once a pool is full, the oldest slot
+    // (far behind the camera, >1,000 m back) is overwritten instead of silently dropping new trees.
+    const m = inst[kind]; const cap = m.instanceMatrix.count;
+    const i = scTotals[kind] % cap;
+    scTotals[kind]++;
+    if(scCounts[kind] < cap) scCounts[kind]++;
     dummy.position.set(px,py,pz); dummy.rotation.set(rx,ry,rz); dummy.scale.set(sx,sy,sz); dummy.updateMatrix();
     m.setMatrixAt(i, dummy.matrix);
     if(colorHex !== undefined){ tmpColor.setHex(colorHex); m.setColorAt(i, tmpColor); }
-    scCounts[kind] = i+1;
   }
 
   function addPalm(x, y, z, scale){
@@ -1203,7 +1236,6 @@ function buildScenery(){
   }
 
   // generate bands
-  window.__scenery = { inst: inst, scCounts: scCounts };
   function generate(toZ){
     while(scZ > toZ){
       scZ -= 2.2 + Math.random()*1.2;
@@ -1248,15 +1280,23 @@ function buildScenery(){
       if(m.instanceColor) m.instanceColor.needsUpdate = true;
     }
   }
-  window.__scenery.generate = generate;
-  generate(-2300);
+  function reset(centerZ){
+    centerZ = centerZ || 0;
+    for(const k in inst){ scCounts[k] = 0; scTotals[k] = 0; inst[k].count = 0; }
+    scZ = centerZ + 24;
+    generate(centerZ - 900);
+  }
+  window.__scenery = { inst: inst, scCounts: scCounts, scTotals: scTotals, generate: generate, reset: reset, get z(){ return scZ; } };
+  reset(0);
 }
 buildScenery();
 
 /* =====================================================================
    ANCIENT STONE ARCHWAYS + OVERHEAD LOGS
    ===================================================================== */
-function buildArches(){
+const archScenery = (function buildArches(){
+  // v3.1 ENDLESS ancient archways + overhead logs: a merged window (2.6 km ahead, 420 m behind)
+  // is rebuilt every 400 m of travel from the same deterministic hashed sequences, extended forever.
   const parts = [];      // stone / wood / moss merged with vertex colors
   const glowParts = [];  // glowing runes (unlit)
   const pillarGeo = new THREE.CylinderGeometry(1.05, 1.6, 12.5, 7);
@@ -1298,15 +1338,39 @@ function buildArches(){
       parts.push({ geo:vineGeo, matrix:mtx(cx + vx, 11.1 - vh*0.5, zz + 0.3, 0, 0, 0, 1, vh, 1), color:C_VINE });
     }
   }
-  for(let z = -150; z > -3100; z -= 410) addArch(z + (hash(z*0.13) - 0.5) * 120);
-  for(let z = -230; z > -3000; z -= 700) addLog(z + (hash(z*0.31) - 0.5) * 150);
-
-  const mesh = new THREE.Mesh(mergeParts(parts), new THREE.MeshLambertMaterial({ vertexColors:true, flatShading:true }));
-  mesh.frustumCulled = false; scene.add(mesh);
-  const glow = new THREE.Mesh(mergeParts(glowParts), new THREE.MeshBasicMaterial({ vertexColors:true }));
-  glow.frustumCulled = false; scene.add(glow);
-}
-buildArches();
+  const stoneMat = new THREE.MeshLambertMaterial({ vertexColors:true, flatShading:true });
+  const runeMat = new THREE.MeshBasicMaterial({ vertexColors:true });
+  let mesh = null, glow = null, builtAnchor = null;
+  function rebuild(anchorZ){
+    if(anchorZ === builtAnchor) return;
+    builtAnchor = anchorZ;
+    parts.length = 0; glowParts.length = 0;
+    const zHigh = anchorZ + 420, zLow = anchorZ - 2600;
+    // arcs: z_k = -150 - 410k (+/-60 hash jitter) — identical to v3's sequence, infinite in k
+    const ka0 = Math.max(0, Math.floor((-150 - zHigh)/410) - 2);
+    const ka1 = Math.ceil((-150 - zLow)/410) + 2;
+    for(let k=ka0; k<=ka1; k++){
+      const zb = -150 - 410*k;
+      const zz = zb + (hash(zb*0.13) - 0.5) * 120;
+      if(zz <= zHigh && zz >= zLow) addArch(zz);
+    }
+    // overhead logs: z_k = -230 - 700k (+/-75 hash jitter)
+    const kl0 = Math.max(0, Math.floor((-230 - zHigh)/700) - 2);
+    const kl1 = Math.ceil((-230 - zLow)/700) + 2;
+    for(let k=kl0; k<=kl1; k++){
+      const zb = -230 - 700*k;
+      const zz = zb + (hash(zb*0.31) - 0.5) * 150;
+      if(zz <= zHigh && zz >= zLow) addLog(zz);
+    }
+    const gStone = mergeParts(parts), gGlow = mergeParts(glowParts);
+    if(mesh){ mesh.geometry.dispose(); mesh.geometry = gStone; }
+    else { mesh = new THREE.Mesh(gStone, stoneMat); mesh.frustumCulled = false; scene.add(mesh); }
+    if(glow){ glow.geometry.dispose(); glow.geometry = gGlow; }
+    else { glow = new THREE.Mesh(gGlow, runeMat); glow.frustumCulled = false; scene.add(glow); }
+  }
+  rebuild(0);
+  return { rebuild: rebuild, get anchor(){ return builtAnchor; }, get mesh(){ return mesh; }, get glowMesh(){ return glow; } };
+})();
 
 /* =====================================================================
    FOAM TEXTURE + WAKE RIBBON + PUFFS + SPLASHES
@@ -2098,6 +2162,7 @@ function resetRun(){
 
   playerZ = 0; offsetX = 0; targetX = 0; laneIdx = 1; lastOffsetX = 0;
   playerX = riverX(0);
+  if(window.__scenery) window.__scenery.reset(0);
   altitude = 0; vy = 0; gliding = false;
   speed = 15; distance = 0; points = 0; coinsEarned = 0;
   combo = 1; maxCombo = 1; comboTimer = 0;
@@ -2142,6 +2207,10 @@ function resetAttract(){
   Object.keys(pools).forEach(function(k){ pools[k].forEach(release); });
   releaseAllCoins();
   playerZ = 0; offsetX = 0; targetX = 0; altitude = 0; vy = 0; gliding = false; playerX = riverX(0);
+  if(window.__scenery) window.__scenery.reset(0);
+  // snap the attract camera home instantly (otherwise returning home from a deep run makes the
+  // camera drift back from -100,000 m for several seconds with no scenery in view)
+  camera.position.set(riverX(0)*0.85, 3.3, 8.6);
   shieldCharges = 0; updateShieldVisual();
 }
 
@@ -2824,9 +2893,16 @@ function frame(now){
     if(state === 'over'){ updateCamera(dt, false); }
   }
   updatePuffs(dt);
-  // update scenery extension (only when playing)
-  if(state === 'playing' && playerZ - 800 < scZ){
-    window.__scenery.generate(playerZ - 1900);
+  // v3.1 ENDLESS world: slide the water + bank ribbons and arch window with the player every frame
+  // (all rebuilds happen only when the player crosses an anchor, so this is a cheap no-op otherwise).
+  const worldAnchor24 = Math.round(playerZ/24)*24;
+  waterRibbon.rebuild(worldAnchor24);
+  bankRibbons[0].rebuild(worldAnchor24); bankRibbons[1].rebuild(worldAnchor24);
+  archScenery.rebuild(Math.round(playerZ/400)*400);
+  for(let ri=0; ri<ridges.length; ri++){ ridges[ri].position.z = camera.position.z + ridges[ri].userData.zDist; }
+  // recycle/extend instanced jungle scenery forever (ring buffer, never runs out)
+  if(state === 'playing' && scZ > playerZ - 800){
+    window.__scenery.generate(playerZ - 800);
   }
   renderer.render(scene, camera);
 }
@@ -2909,6 +2985,39 @@ window.__JSS = {
   grantCoins: function(n){ save.coins += (n||0); persist(); refreshHome(); renderShop(); },
   setScore: function(v){ points = v||0; },
   setRun: function(d, spd){ distance = Math.max(0, +d || 0); if(spd) speed = +spd; invuln = Math.max(invuln, 6); },
+  warp: function(d){
+    // v3.1 test hook: jump straight to distance d (metres) and rebuild every rolling window there.
+    d = Math.max(0, +d || 0);
+    if(state !== 'playing') startGame();
+    distance = d;
+    playerZ = -d; playerX = riverX(playerZ); offsetX = 0; targetX = LANES[laneIdx]; lastOffsetX = 0;
+    altitude = 0; vy = 0; gliding = false;
+    Object.keys(pools).forEach(function(k){ pools[k].forEach(release); });
+    releaseAllCoins();
+    spawnZ = playerZ - 42;
+    spawnUntil(playerZ - 175);
+    invuln = 120;
+    if(window.__scenery) window.__scenery.reset(playerZ);
+    const an = Math.round(playerZ/24)*24;
+    waterRibbon.rebuild(an); bankRibbons[0].rebuild(an); bankRibbons[1].rebuild(an);
+    archScenery.rebuild(Math.round(playerZ/400)*400);
+    camera.position.set(riverX(playerZ), 3.25, playerZ + 8);
+    updateHud(true);
+    return playerZ;
+  },
+  get world(){
+    return {
+      playerZ: Math.round(playerZ),
+      waterAnchor: waterRibbon.anchor, waterRows: waterRibbon.rows, waterCols: waterRibbon.cols,
+      bankAnchors: [bankRibbons[0].anchor, bankRibbons[1].anchor],
+      archAnchor: archScenery.anchor,
+      archTris: archScenery.mesh ? archScenery.mesh.geometry.attributes.position.count/3 : 0,
+      scenery: Object.assign({}, scCounts),
+      sceneryTotals: Object.assign({}, scTotals),
+      sceneryZ: Math.round(scZ),
+      drawCalls: renderer.info.render.calls, tris: renderer.info.render.triangles
+    };
+  },
   setLane: function(i){ laneIdx = clamp(i, 0, 2); targetX = LANES[laneIdx]; },
   setTime: function(t){ time = t; }
 };
