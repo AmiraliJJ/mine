@@ -1,0 +1,10 @@
+games 80  W-L-D 64-16-0  win rate 80.0%  (106 ms/game)
+  vs brawler  17-3-0
+  vs holder   18-2-0
+  vs random   19-1-0
+  vs hunter   10-10-0
+damage dealt/taken per game 395/332   refused orders per game 0.0   tick errors 0 in 0/80 games   matches aborted 0
+replays verified 80/80
+draft: mbt + mbt + scout + scout (your draft())
+buildings: your hulls were blocked by a building or a corner on 0.4% of their ticks (2243 of 511613)
+rules s3.0.1 (families nature 7, city 2, bridge 1) · local-test 1.2 · the ladder uses the same engine.
