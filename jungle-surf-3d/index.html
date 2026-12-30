@@ -7,6 +7,8 @@
 <meta name="theme-color" content="#0b3b2a">
 <meta name="description" content="Jungle Surf 3D — ride a pink surfboard down a misty jungle river, launch off ramps and glide through boost rings.">
 <title>Jungle Surf 3D</title>
+<!-- Jungle Surf 3D v2 — Minecraft-style voxel hero + procedural tropical music loop -->
+<meta name="game-version" content="jungle-surf-3d-v2">
 <style>
   :root{
     --pink:#ff4fa3; --pink-d:#c2226f; --amber:#ffc233; --amber-d:#b47a00;
@@ -451,8 +453,44 @@ function initBridge(){
 /* =====================================================================
    AUDIO (procedural Web Audio — no external files)
    ===================================================================== */
+/* ---------- Upbeat tropical background music: 120 BPM, C major, I–V–vi–IV, 8 bars ---------- */
+const MUSIC_BPM = 120;
+const MUSIC_STEP = 60 / MUSIC_BPM / 4;      // 16th note = 0.125 s
+const MUSIC_STEPS = 8 * 16;                 // 128 sixteenths = 16 s loop
+const MUSIC_MODES = {                       // dynamic mix: brighter/energetic in glide, muffled on pause/over/home
+  play:  { gain:0.80, cutoff:5200 },
+  glide: { gain:0.95, cutoff:15000 },
+  home:  { gain:0.42, cutoff:1700 },
+  pause: { gain:0.20, cutoff:650 },
+  over:  { gain:0.26, cutoff:800 }
+};
+const MUSIC_NOTE = { C4:261.63, D4:293.66, E4:329.63, F4:349.23, G4:392.00, A4:440.00, B4:493.88,
+  C5:523.25, D5:587.33, E5:659.25, F5:698.46, G5:783.99, A5:880.00, B5:987.77,
+  C6:1046.50, D6:1174.66, E6:1318.51 };
+const MUSIC_PROG = ['C','G','Am','F','C','G','Am','F'];
+const MUSIC_CHORD = {
+  C:  { root:65.41,  pad:[329.63, 392.00, 523.25] },
+  G:  { root:98.00,  pad:[293.66, 392.00, 493.88] },
+  Am: { root:110.00, pad:[329.63, 440.00, 523.25] },
+  F:  { root:87.31,  pad:[349.23, 440.00, 523.25] }
+};
+// 8-bar marimba / kalimba hook: [16th-step, note, length-in-16ths]
+const MUSIC_MELODY = [
+  [[0,'G4',3],[2,'C5',3],[4,'E5',4],[8,'D5',2],[10,'E5',2],[12,'G5',4]],
+  [[0,'D5',2],[2,'G5',2],[4,'B5',2],[6,'G5',2],[8,'E5',2],[10,'D5',2],[12,'B4',2],[14,'D5',2]],
+  [[0,'C5',2],[2,'E5',2],[4,'A5',4],[8,'G5',2],[10,'E5',2],[12,'C5',4]],
+  [[0,'F5',2],[2,'A5',2],[4,'C6',4],[8,'A5',2],[10,'G5',2],[12,'F5',4]],
+  [[0,'E5',2],[2,'G5',2],[4,'C6',4],[8,'B5',2],[10,'G5',2],[12,'E5',4]],
+  [[0,'D5',2],[2,'G5',2],[4,'B5',4],[8,'A5',2],[10,'G5',2],[12,'D5',4]],
+  [[0,'E5',2],[2,'A5',2],[4,'C6',4],[8,'B5',2],[10,'A5',2],[12,'E5',4]],
+  [[0,'F5',2],[2,'A5',2],[4,'C6',2],[6,'A5',2],[8,'G5',2],[10,'F5',2],[12,'E5',4]]
+];
+// bass groove per bar: [16th-step, root-multiplier, velocity]
+const MUSIC_BASS = [[0,1.0,0.20],[3,1.0,0.14],[6,1.5,0.16],[8,1.0,0.20],[11,1.0,0.14],[14,1.5,0.16]];
+
 const Sound = {
   ctx:null, master:null, waterGain:null, windGain:null, noiseBuf:null, ready:false,
+  mBus:null, mFilter:null, mTimer:0, mStep:0, mNext:0, mScheduled:0, mSteps:0, musicMode:'',
   init:function(){
     if(this.ready) return;
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -477,6 +515,7 @@ const Sound = {
       nSrc.connect(bp); bp.connect(this.windGain); this.windGain.connect(this.master); nSrc.start();
       this.ready = true;
       this.applyMute();
+      this.initMusic();
     }catch(e){}
   },
   resume:function(){ this.init(); if(this.ctx && this.ctx.state === 'suspended'){ this.ctx.resume().catch(function(){}); } },
@@ -484,6 +523,159 @@ const Sound = {
   loops:function(water, wind){
     if(!this.ctx) return; const t=this.ctx.currentTime;
     try{ this.waterGain.gain.setTargetAtTime(water, t, 0.25); this.windGain.gain.setTargetAtTime(wind, t, 0.15); }catch(e){}
+  },
+  /* ---------- background music engine (lookahead scheduler on audioCtx.currentTime) ---------- */
+  initMusic:function(){
+    if(this.mTimer || !this.ctx) return;
+    try{
+      this.mBus = this.ctx.createGain(); this.mBus.gain.value = 0.0001;
+      this.mFilter = this.ctx.createBiquadFilter(); this.mFilter.type = 'lowpass'; this.mFilter.frequency.value = 1200; this.mFilter.Q.value = 0.4;
+      this.mBus.connect(this.mFilter); this.mFilter.connect(this.master);
+      this.mStep = 0; this.mNext = this.ctx.currentTime + 0.09; this.musicMode = '';
+      const self = this;
+      this.mTimer = setInterval(function(){ self.musicTick(); }, 38);
+      this.setMusicMode('home');
+    }catch(e){}
+  },
+  setMusicMode:function(mode){
+    if(!MUSIC_MODES[mode]) mode = 'play';
+    if(this.musicMode === mode) return;
+    this.musicMode = mode;
+    const cfg = MUSIC_MODES[mode];
+    if(this.ctx && this.mBus && this.mFilter){
+      try{
+        const t = this.ctx.currentTime;
+        this.mBus.gain.setTargetAtTime(cfg.gain, t, 0.22);
+        this.mFilter.frequency.setTargetAtTime(cfg.cutoff, t, 0.22);
+      }catch(e){}
+    }
+  },
+  musicInfo:function(){
+    return { ready:this.ready, ctxState:this.ctx ? this.ctx.state : 'none', mode:this.musicMode, step:this.mStep,
+      running:!!this.mTimer, steps:this.mSteps, scheduled:this.mScheduled,
+      busGain:this.mBus ? this.mBus.gain.value : 0, cutoff:this.mFilter ? this.mFilter.frequency.value : 0 };
+  },
+  musicTick:function(){
+    try{
+      if(!this.ctx || !this.mBus) return;
+      const now = this.ctx.currentTime;
+      if(this.ctx.state !== 'running' || mutedNow()){ this.mNext = now + 0.05; return; }
+      if(!this.mNext || this.mNext < now - 0.35) this.mNext = now + 0.04;
+      let guard = 0;
+      while(this.mNext < now + 0.14 && guard++ < 8){
+        this.musicStep(this.mStep, this.mNext);
+        this.mNext += MUSIC_STEP;
+        this.mStep = (this.mStep + 1) % MUSIC_STEPS;
+        this.mSteps++;
+      }
+    }catch(e){}
+  },
+  mPluck:function(t, freq, vel, dur, type){
+    if(!this.ctx || !this.mBus) return;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type || 'triangle';
+    o.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vel, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(this.mBus);
+    o.start(t); o.stop(t + dur + 0.03);
+    o.onended = function(){ try{ g.disconnect(); }catch(e){} };
+    this.mScheduled++;
+  },
+  mNoise:function(t, dur, vel, freq, type, q){
+    if(!this.ctx || !this.mBus || !this.noiseBuf) return;
+    const s = this.ctx.createBufferSource(); s.buffer = this.noiseBuf;
+    s.playbackRate.value = 0.9 + Math.random()*0.2;
+    const f = this.ctx.createBiquadFilter(); f.type = type || 'highpass'; f.Q.value = q || 0.7; f.frequency.setValueAtTime(freq, t);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vel, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f); f.connect(g); g.connect(this.mBus);
+    s.start(t, Math.random()*0.8); s.stop(t + dur + 0.04);
+    s.onended = function(){ try{ g.disconnect(); }catch(e){} };
+    this.mScheduled++;
+  },
+  mMarimba:function(t, freq, vel){
+    // warm pluck + kalimba 2nd harmonic + tiny mallet click
+    this.mPluck(t, freq, vel, 0.34, 'triangle');
+    this.mPluck(t, freq * 2, vel * 0.30, 0.15, 'sine');
+    this.mPluck(t, freq * 4, vel * 0.08, 0.06, 'sine');
+    this.mNoise(t, 0.018, vel * 0.22, 4600, 'highpass', 0.8);
+  },
+  mBass:function(t, freq, vel, dur){
+    this.mPluck(t, freq, vel, dur, 'sine');
+    this.mPluck(t, freq * 2, vel * 0.42, dur * 0.7, 'triangle');
+  },
+  mPad:function(t, freqs, dur, vel){
+    if(!this.ctx || !this.mBus) return;
+    for(let i = 0; i < freqs.length; i++){
+      for(let k = 0; k < 2; k++){
+        const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+        o.type = k ? 'sine' : 'triangle';
+        o.frequency.setValueAtTime(freqs[i] * (k ? 1.005 : 1), t);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(vel * (k ? 0.6 : 1), t + 0.28);
+        g.gain.setValueAtTime(vel * (k ? 0.6 : 1), t + dur - 0.45);
+        g.gain.linearRampToValueAtTime(0.0001, t + dur);
+        o.connect(g); g.connect(this.mBus);
+        o.start(t); o.stop(t + dur + 0.03);
+        o.onended = function(){ try{ g.disconnect(); }catch(e){} };
+        this.mScheduled++;
+      }
+    }
+  },
+  mStab:function(t, freqs, vel){
+    for(let i = 0; i < freqs.length; i++) this.mPluck(t, freqs[i] * 2, vel, 0.14, 'triangle');
+  },
+  mBongo:function(t, base, vel){
+    if(!this.ctx || !this.mBus) return;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(base * 1.55, t);
+    o.frequency.exponentialRampToValueAtTime(base * 0.82, t + 0.06);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vel, t + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+    o.connect(g); g.connect(this.mBus);
+    o.start(t); o.stop(t + 0.19);
+    o.onended = function(){ try{ g.disconnect(); }catch(e){} };
+    this.mScheduled++;
+  },
+  musicStep:function(step, t){
+    const bar = Math.floor(step / 16), s = step % 16;
+    const ch = MUSIC_CHORD[MUSIC_PROG[bar]];
+    const glide = this.musicMode === 'glide';
+    // marimba / kalimba melody
+    const mel = MUSIC_MELODY[bar];
+    for(let i = 0; i < mel.length; i++){
+      if(mel[i][0] === s){
+        const f = MUSIC_NOTE[mel[i][1]];
+        this.mMarimba(t, f, 0.085 * Math.max(0.55, 1.25 - f / 2200));
+      }
+    }
+    // sub / plucked bass groove
+    for(let i = 0; i < MUSIC_BASS.length; i++){
+      if(MUSIC_BASS[i][0] === s) this.mBass(t, ch.root * MUSIC_BASS[i][1], MUSIC_BASS[i][2], 0.24);
+    }
+    // warm chord pad on the downbeat + gentle off-beat stabs
+    if(s === 0) this.mPad(t, ch.pad, 1.9, 0.020);
+    if(s === 2 || s === 6 || s === 10 || s === 14) this.mStab(t, ch.pad, 0.016);
+    // island percussion: soft kick, conga off-beats, shaker 8ths, hi-hat ghosts, rim click on 2 & 4
+    if(s === 0 || s === 8) this.mBongo(t, 92, 0.085);
+    if(s === 6 || s === 14) this.mBongo(t, 210, 0.055);
+    else if(s === 11) this.mBongo(t, 320, 0.035);
+    if(s % 2 === 0){
+      const acc = (s % 4 === 2);
+      this.mNoise(t, acc ? 0.045 : 0.03, acc ? 0.040 : 0.020, acc ? 6400 : 8200, 'highpass', 0.6);
+    }
+    if(s % 4 === 3) this.mNoise(t, 0.022, 0.012, 9000, 'highpass', 0.6);
+    if(s === 4 || s === 12) this.mNoise(t, 0.03, 0.032, 1900, 'bandpass', 1.2);
+    // glide / boost rings: sparkling octave chimes (brighter energy)
+    if(glide && s % 2 === 0){
+      this.mPluck(t, ch.pad[(s / 2 + bar) % 3] * 2, 0.022, 0.22, 'sine');
+    }
   },
   tone:function(freq, dur, type, vol, slideTo, delay){
     if(!this.ctx || mutedNow()) return;
@@ -1110,7 +1302,7 @@ function splashBurst(x, z, big){
 const player = {
   root: new THREE.Group(), boardGroup: new THREE.Group(), charGroup: new THREE.Group(),
   gliderGroup: new THREE.Group(), armL:null, armR:null, legL:null, legR:null,
-  boardMat:null, stripeMat:null, bridgeMat:null, shield:null, shadow:null, scarf:null,
+  boardMat:null, stripeMat:null, bridgeMat:null, shield:null, shadow:null, scarf:null, scarfSegs:[],
   boardScale:1, gliderScale:0, bank:0, yaw:0
 };
 const playerRoot = player.root;
@@ -1120,14 +1312,6 @@ playerRoot.add(player.charGroup);
 playerRoot.add(player.gliderGroup);
 
 (function buildPlayer(){
-  const skinMat = new THREE.MeshLambertMaterial({ color:0xffcf9e });
-  const shirtMat = new THREE.MeshLambertMaterial({ color:0xffb21f });
-  const shortsMat = new THREE.MeshLambertMaterial({ color:0x2e66b8 });
-  const hairMat = new THREE.MeshLambertMaterial({ color:0x3a2417 });
-  const bandMat = new THREE.MeshLambertMaterial({ color:0xff3b30 });
-  const shoeMat = new THREE.MeshLambertMaterial({ color:0xf4f4f4 });
-  const darkMat = new THREE.MeshLambertMaterial({ color:0x1f2126 });
-
   // ---- Board
   player.boardMat = new THREE.MeshLambertMaterial({ color:0xff4fa8 });
   player.stripeMat = new THREE.MeshLambertMaterial({ color:0xffc2e3 });
@@ -1138,41 +1322,233 @@ playerRoot.add(player.gliderGroup);
   const nose = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.42, 4), player.stripeMat); nose.rotation.x = -Math.PI/2; nose.rotation.z = Math.PI/4; nose.scale.set(1.5, 1, 0.35); nose.position.set(0, 0.1, -1.52); player.boardGroup.add(nose);
   const fin = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, 0.36), player.boardMat); fin.position.set(0, -0.1, 1.0); player.boardGroup.add(fin);
 
-  // ---- Character (faces -Z)
+  // ---- Voxel / Minecraft-style hero (blocky BoxGeometry + crisp pixel-art atlas, no round doll parts)
   const cg = player.charGroup;
-  const legGeo = new THREE.CylinderGeometry(0.075, 0.065, 0.34, 7); legGeo.translate(0, -0.17, 0);
-  const mkLeg = function(x){
-    const pivot = new THREE.Group(); pivot.position.set(x, 0.62, 0);
-    const leg = new THREE.Mesh(legGeo, shortsMat); pivot.add(leg);
-    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.09, 0.26), shoeMat); shoe.position.set(0, -0.37, -0.04); pivot.add(shoe);
-    cg.add(pivot); return pivot;
+  const V = {
+    skin:'#ffcf9e', skinS:'#f2b886', skinD:'#e2a06c', blush:'#ff9c9c', mouth:'#8a3a2c', eye:'#241610', white:'#ffffff',
+    hair:'#4b2b18', hairL:'#6b4226', hairD:'#32190d',
+    band:'#f23a30', bandD:'#c4211a', bandW:'#fff3dc',
+    shirt:'#ffd022', shirtL:'#ffe56a', shirtD:'#e3a912',
+    jeans:'#2f6fd0', jeansL:'#4f8ee8', jeansD:'#1d4b9c',
+    shoe:'#f8f8fa', shoePink:'#ff4fa8', shoeD:'#d5d8e2', shoePinkD:'#d4308a',
+    pack:'#18b4a1', packL:'#2dd2bd', packD:'#0d8173', orange:'#ff8b29', orangeD:'#d96a12', yellow:'#ffd23f',
+    scarf:'#ef3a30', scarfL:'#ff5a4c', scarfD:'#b71f19', scarfW:'#fff1dc'
   };
-  player.legL = mkLeg(-0.115); player.legR = mkLeg(0.115);
+  // 256px canvas atlas of 16px cells (8x8 logical pixels per face) -> one shared material, one draw call per rigid part
+  const kit = (function(){
+    const SIZE = 256, CELL = 16, GRID = SIZE / CELL;
+    const cv = document.createElement('canvas'); cv.width = cv.height = SIZE;
+    const ctx = cv.getContext('2d'); ctx.imageSmoothingEnabled = false;
+    let cell = 0;
+    const tex = new THREE.CanvasTexture(cv);
+    tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false;
+    tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+    const mat = new THREE.MeshLambertMaterial({ map: tex });
+    function art(fn){
+      const col = cell % GRID, row = Math.floor(cell / GRID); cell++;
+      const ox = col * CELL, oy = row * CELL, u = CELL / 8;
+      fn(function(c, x, y, w, h){ ctx.fillStyle = c; ctx.fillRect(ox + x * u, oy + y * u, (w === undefined ? 1 : w) * u, (h === undefined ? 1 : h) * u); });
+      return { u0: ox / SIZE, u1: (ox + CELL) / SIZE, v0: 1 - (oy + CELL) / SIZE, v1: 1 - oy / SIZE };
+    }
+    const ORDER = ['px', 'nx', 'py', 'ny', 'pz', 'nz'];
+    function build(parts){
+      const pos = [], nor = [], uvs = [];
+      for(let pi = 0; pi < parts.length; pi++){
+        const p = parts[pi];
+        const g = new THREE.BoxGeometry(p.w, p.h, p.d);
+        const uvA = g.attributes.uv;
+        for(let f = 0; f < 6; f++){
+          const rect = p.rect || (p.faces && p.faces[ORDER[f]]) || p.faces;
+          for(let k = 0; k < 4; k++){
+            const idx = f * 4 + k;
+            uvA.setXY(idx, rect.u0 + uvA.getX(idx) * (rect.u1 - rect.u0), rect.v0 + uvA.getY(idx) * (rect.v1 - rect.v0));
+          }
+        }
+        if(p.x || p.y || p.z || p.rx || p.ry || p.rz) g.applyMatrix4(mtx(p.x || 0, p.y || 0, p.z || 0, p.rx || 0, p.ry || 0, p.rz || 0, 1, 1, 1));
+        const ng = g.toNonIndexed();
+        const pa = ng.attributes.position.array, na = ng.attributes.normal.array, ua = ng.attributes.uv.array;
+        for(let i = 0; i < pa.length; i++){ pos.push(pa[i]); nor.push(na[i]); }
+        for(let i = 0; i < ua.length; i++) uvs.push(ua[i]);
+        g.dispose(); ng.dispose();
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      return geo;
+    }
+    return { art:art, build:build, mat:mat, tex:tex };
+  })();
 
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.185, 0.44, 10), shirtMat); torso.position.y = 0.86; cg.add(torso);
-  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.07, 10), darkMat); belt.position.y = 0.66; cg.add(belt);
+  const A = {};
+  // ---- head face art
+  A.headFront = kit.art(function(px){
+    px(V.skin, 0, 0, 8, 8);
+    px(V.hair, 0, 0, 8, 2); px(V.hair, 3, 2, 2, 1);
+    px(V.skinS, 1, 2); px(V.skinS, 6, 2);
+    px(V.eye, 1, 3); px(V.white, 2, 3); px(V.white, 5, 3); px(V.eye, 6, 3);
+    px(V.eye, 1, 4, 2, 1); px(V.eye, 5, 4, 2, 1);
+    px(V.blush, 0, 5); px(V.blush, 7, 5); px(V.skinS, 3, 5, 2, 1);
+    px(V.mouth, 2, 6); px(V.mouth, 5, 6); px(V.mouth, 3, 7, 2, 1);
+  });
+  A.headBack = kit.art(function(px){
+    px(V.hair, 0, 0, 8, 8);
+    px(V.hairL, 1, 1); px(V.hairL, 4, 2); px(V.hairL, 6, 4); px(V.hairL, 2, 3); px(V.hairL, 0, 5);
+    px(V.hairD, 5, 1); px(V.hairD, 7, 6); px(V.hairD, 0, 3); px(V.hairD, 2, 5);
+    px(V.skin, 1, 6, 6, 2); px(V.skinS, 2, 5, 4, 1);
+  });
+  A.headSide = kit.art(function(px){
+    px(V.skin, 0, 0, 8, 8);
+    px(V.hair, 0, 0, 8, 3); px(V.hairL, 1, 1); px(V.hairL, 6, 1); px(V.hairD, 3, 2);
+    px(V.skinS, 3, 4, 2, 2); px(V.skinD, 3, 5, 2, 1);
+  });
+  A.hair = kit.art(function(px){
+    px(V.hair, 0, 0, 8, 8);
+    px(V.hairL, 1, 0); px(V.hairL, 4, 2); px(V.hairL, 6, 5); px(V.hairL, 2, 6);
+    px(V.hairD, 3, 1); px(V.hairD, 0, 4); px(V.hairD, 5, 3); px(V.hairD, 7, 7); px(V.hairD, 2, 3); px(V.hairD, 6, 1);
+  });
+  A.bandSide = kit.art(function(px){
+    px(V.band, 0, 0, 8, 8); px(V.bandD, 0, 0, 8, 1); px(V.bandD, 0, 7, 8, 1); px(V.bandD, 0, 2, 8, 1);
+    px(V.bandW, 0, 3, 8, 2);
+  });
+  A.bandTop = kit.art(function(px){ px(V.band, 0, 0, 8, 8); px(V.bandW, 0, 0, 8, 1); px(V.bandD, 0, 7, 8, 1); });
+  A.bandBottom = kit.art(function(px){ px(V.bandD, 0, 0, 8, 8); });
+  // ---- yellow explorer shirt
+  A.shirtFront = kit.art(function(px){
+    px(V.shirt, 0, 0, 8, 8);
+    px(V.shirtL, 2, 0, 4, 1); px(V.skin, 3, 0, 2, 1); px(V.shirtD, 3, 1, 2, 1);
+    px(V.shirtD, 5, 3, 2, 2); px(V.shirtL, 5, 3, 2, 1);
+    px(V.shirtD, 3, 3); px(V.shirtD, 3, 5);
+    px(V.shirtD, 0, 7, 8, 1); px(V.shirtL, 0, 0, 1, 7);
+  });
+  A.shirtBack = kit.art(function(px){
+    px(V.shirt, 0, 0, 8, 8);
+    px(V.pack, 1, 0, 2, 7); px(V.pack, 5, 0, 2, 7);
+    px(V.packD, 1, 6, 2, 1); px(V.packD, 5, 6, 2, 1);
+    px(V.shirtD, 0, 7, 8, 1); px(V.shirtL, 3, 0, 2, 1);
+  });
+  A.shirtSide = kit.art(function(px){ px(V.shirt, 0, 0, 8, 8); px(V.shirtD, 0, 7, 8, 1); px(V.shirtL, 0, 0, 8, 1); px(V.shirtD, 0, 1, 1, 6); });
+  A.shirtTop = kit.art(function(px){ px(V.shirt, 0, 0, 8, 8); px(V.shirtL, 1, 1, 6, 2); px(V.shirtD, 0, 7, 8, 1); });
+  A.shirtBottom = kit.art(function(px){ px(V.jeans, 0, 0, 8, 8); px(V.jeansD, 0, 0, 8, 1); });
+  // ---- teal / orange pixel backpack
+  A.packBack = kit.art(function(px){
+    px(V.pack, 0, 0, 8, 8);
+    px(V.packD, 0, 0, 8, 1); px(V.packD, 0, 7, 8, 1); px(V.packD, 0, 0, 1, 8); px(V.packD, 7, 0, 1, 8);
+    px(V.packL, 1, 1, 6, 2); px(V.packD, 1, 3, 6, 1);
+    px(V.orange, 1, 3, 6, 1); px(V.yellow, 3, 3, 2, 1);
+    px(V.packL, 2, 4, 4, 2); px(V.packD, 2, 6, 4, 1);
+    px(V.orange, 1, 5); px(V.orange, 6, 5);
+  });
+  A.packSide = kit.art(function(px){
+    px(V.pack, 0, 0, 8, 8); px(V.packD, 0, 0, 2, 8); px(V.packD, 0, 0, 8, 1); px(V.packD, 0, 7, 8, 1);
+    px(V.orange, 2, 4, 5, 1); px(V.packL, 3, 2, 4, 2);
+  });
+  A.packTop = kit.art(function(px){ px(V.packL, 0, 0, 8, 8); px(V.packD, 0, 0, 8, 1); px(V.pack, 2, 2, 4, 4); });
+  A.packFront = kit.art(function(px){ px(V.packD, 0, 0, 8, 8); });
+  A.packRoll = kit.art(function(px){
+    for(let x = 0; x < 8; x++) px(x % 2 ? V.yellow : V.orange, x, 0, 1, 8);
+    px(V.orangeD, 0, 0, 8, 1); px(V.orangeD, 0, 7, 8, 1);
+  });
+  // ---- arms
+  A.sleeve = kit.art(function(px){ px(V.shirt, 0, 0, 8, 8); px(V.shirtD, 0, 6, 8, 2); px(V.shirtL, 0, 0, 8, 1); px(V.shirtD, 7, 0, 1, 6); });
+  A.sleeveTop = kit.art(function(px){ px(V.shirtL, 0, 0, 8, 8); px(V.shirtD, 0, 7, 8, 1); });
+  A.sleeveD = kit.art(function(px){ px(V.shirtD, 0, 0, 8, 8); });
+  A.armSkin = kit.art(function(px){ px(V.skin, 0, 0, 8, 8); px(V.skinS, 0, 0, 8, 1); px(V.skinS, 7, 1, 1, 6); });
+  A.hand = kit.art(function(px){ px(V.skin, 0, 0, 8, 8); px(V.skinS, 0, 7, 8, 1); px(V.skinD, 3, 5, 1, 2); px(V.skinD, 5, 5, 1, 2); });
+  A.skin = kit.art(function(px){ px(V.skin, 0, 0, 8, 8); px(V.skinS, 0, 7, 8, 1); });
+  // ---- blue shorts / jeans + white-pink sneakers
+  A.shorts = kit.art(function(px){ px(V.jeans, 0, 0, 8, 8); px(V.jeansL, 0, 0, 8, 1); px(V.jeansD, 0, 6, 8, 1); px(V.jeansL, 1, 2, 1, 3); px(V.jeansD, 6, 2, 1, 3); });
+  A.shortsTop = kit.art(function(px){ px(V.jeansD, 0, 0, 8, 8); });
+  A.legSkin = kit.art(function(px){ px(V.skin, 0, 0, 8, 8); px(V.skinS, 7, 0, 1, 8); px(V.skinS, 0, 0, 8, 1); });
+  A.shoeSide = kit.art(function(px){ px(V.shoe, 0, 0, 8, 8); px(V.shoePink, 0, 4, 8, 2); px(V.shoeD, 0, 6, 8, 2); px(V.shoePinkD, 0, 4, 8, 1); });
+  A.shoeToe = kit.art(function(px){ px(V.shoe, 0, 0, 8, 4); px(V.shoePink, 0, 4, 8, 2); px(V.shoeD, 0, 6, 8, 2); });
+  A.shoeBack = kit.art(function(px){ px(V.shoe, 0, 0, 8, 6); px(V.shoePink, 2, 0, 4, 4); px(V.shoeD, 0, 6, 8, 2); });
+  A.shoeTop = kit.art(function(px){ px(V.shoe, 0, 0, 8, 8); px(V.shoePink, 3, 1, 2, 1); px(V.shoePink, 3, 3, 2, 1); px(V.shoePink, 3, 5, 2, 1); });
+  A.shoeSole = kit.art(function(px){ px(V.shoeD, 0, 0, 8, 8); px(V.shoePink, 1, 1, 6, 6); });
+  // ---- red scarf
+  A.scarfSide = kit.art(function(px){ px(V.scarf, 0, 0, 8, 8); px(V.scarfL, 0, 0, 8, 1); px(V.scarfD, 0, 7, 8, 1); px(V.scarfD, 0, 0, 1, 8); px(V.scarfD, 7, 0, 1, 8); });
+  A.scarfTop = kit.art(function(px){ px(V.scarfL, 0, 0, 8, 8); px(V.scarfD, 0, 7, 8, 1); });
+  A.scarfD = kit.art(function(px){ px(V.scarfD, 0, 0, 8, 8); });
+  A.scarfTip = kit.art(function(px){ px(V.scarf, 0, 0, 8, 8); px(V.scarfL, 0, 0, 8, 1); px(V.scarfW, 0, 5, 8, 2); px(V.scarfD, 0, 7, 8, 1); });
 
-  // arms (pivot at shoulder)
-  const armGeo = new THREE.CylinderGeometry(0.06, 0.052, 0.4, 7); armGeo.translate(0, -0.2, 0);
-  const mkArm = function(x){
-    const pivot = new THREE.Group(); pivot.position.set(x, 1.03, 0);
-    const arm = new THREE.Mesh(armGeo, skinMat); pivot.add(arm);
-    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.07, 0.14, 7), shirtMat); sleeve.position.y = -0.05; pivot.add(sleeve);
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.062, 7, 6), skinMat); hand.position.y = -0.41; pivot.add(hand);
-    cg.add(pivot); return pivot;
-  };
-  player.armL = mkArm(-0.255); player.armR = mkArm(0.255);
+  // face order helper: front(-Z), back(+Z), sides(±X), top(+Y), bottom(-Y)
+  const F = function(fr, bk, sd, tp, bt){ return { px:sd, nx:sd, py:tp, ny:bt, pz:bk, nz:fr }; };
 
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.255, 12, 10), skinMat); head.position.y = 1.34; cg.add(head);
-  const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.275, 12, 9, 0, Math.PI*2, 0, Math.PI*0.58), hairMat); hairCap.position.set(0, 1.36, 0.035); hairCap.rotation.x = 0.22; cg.add(hairCap);
-  const bun = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 7), hairMat); bun.position.set(0, 1.62, 0.06); cg.add(bun);
-  const band = new THREE.Mesh(new THREE.TorusGeometry(0.258, 0.034, 6, 16), bandMat); band.rotation.x = Math.PI/2; band.position.set(0, 1.42, 0); cg.add(band);
-  const eyeGeo = new THREE.SphereGeometry(0.042, 6, 6);
-  const eL = new THREE.Mesh(eyeGeo, darkMat); eL.position.set(-0.092, 1.355, -0.228); cg.add(eL);
-  const eR = new THREE.Mesh(eyeGeo, darkMat); eR.position.set(0.092, 1.355, -0.228); cg.add(eR);
-  // scarf
-  player.scarf = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.06, 0.52), bandMat); player.scarf.position.set(0.02, 1.12, 0.42); cg.add(player.scarf);
-  const scarfNeck = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.05, 6, 12), bandMat); scarfNeck.rotation.x = Math.PI/2; scarfNeck.position.y = 1.12; cg.add(scarfNeck);
+  // ---- Rigid body: torso + neck + head + hair + headband + backpack + bedroll + scarf wrap
+  const bodyGeo = kit.build([
+    { w:0.46, h:0.46, d:0.26, y:0.96, faces:F(A.shirtFront, A.shirtBack, A.shirtSide, A.shirtTop, A.shirtBottom) },
+    { w:0.16, h:0.07, d:0.16, y:1.215, rect:A.skin },
+    { w:0.44, h:0.44, d:0.44, y:1.46, faces:F(A.headFront, A.headBack, A.headSide, A.hair, A.skin) },
+    { w:0.47, h:0.09, d:0.47, y:1.685, z:0.005, rect:A.hair },
+    { w:0.47, h:0.30, d:0.10, y:1.39, z:0.245, rect:A.hair },
+    { w:0.05, h:0.30, d:0.16, x:-0.245, y:1.39, z:0.16, rect:A.hair },
+    { w:0.05, h:0.30, d:0.16, x:0.245, y:1.39, z:0.16, rect:A.hair },
+    // spiky voxel hair tufts
+    { w:0.16, h:0.11, d:0.16, x:-0.10, y:1.75, z:-0.05, ry:0.35, rect:A.hair },
+    { w:0.18, h:0.13, d:0.18, x:0.07, y:1.76, z:-0.02, ry:-0.4, rect:A.hair },
+    { w:0.13, h:0.09, d:0.13, x:0.17, y:1.745, z:0.10, ry:0.6, rect:A.hair },
+    { w:0.14, h:0.10, d:0.14, x:-0.14, y:1.75, z:0.12, ry:-0.2, rect:A.hair },
+    { w:0.10, h:0.08, d:0.10, x:0.01, y:1.755, z:0.16, ry:0.2, rect:A.hair },
+    // bright headband + side knot with two tails
+    { w:0.47, h:0.09, d:0.47, y:1.595, faces:F(A.bandSide, A.bandSide, A.bandSide, A.bandTop, A.bandBottom) },
+    { w:0.13, h:0.13, d:0.10, x:0.18, y:1.58, z:0.265, ry:0.2, rz:0.3, faces:F(A.bandSide, A.bandSide, A.bandSide, A.bandTop, A.bandBottom) },
+    { w:0.07, h:0.18, d:0.045, x:0.235, y:1.47, z:0.275, rz:0.45, rect:A.bandSide },
+    { w:0.07, h:0.16, d:0.045, x:0.155, y:1.46, z:0.285, rz:-0.35, rect:A.bandSide },
+    // backpack + side pockets + striped bedroll + shoulder straps
+    { w:0.36, h:0.36, d:0.18, y:1.00, z:0.21, faces:F(A.packFront, A.packBack, A.packSide, A.packTop, A.packFront) },
+    { w:0.07, h:0.19, d:0.13, x:-0.215, y:0.97, z:0.21, faces:F(A.packFront, A.packSide, A.packSide, A.packTop, A.packFront) },
+    { w:0.07, h:0.19, d:0.13, x:0.215, y:0.97, z:0.21, faces:F(A.packFront, A.packSide, A.packSide, A.packTop, A.packFront) },
+    { w:0.34, h:0.085, d:0.11, y:1.20, z:0.215, rect:A.packRoll },
+    { w:0.07, h:0.05, d:0.24, x:-0.13, y:1.20, z:0.03, rect:A.packSide },
+    { w:0.07, h:0.05, d:0.24, x:0.13, y:1.20, z:0.03, rect:A.packSide },
+    // scarf neck wrap + knot
+    { w:0.42, h:0.115, d:0.30, y:1.155, z:0.01, faces:F(A.scarfSide, A.scarfSide, A.scarfSide, A.scarfTop, A.scarfD) },
+    { w:0.11, h:0.11, d:0.10, x:0.11, y:1.16, z:0.17, rect:A.scarfSide }
+  ]);
+  cg.add(new THREE.Mesh(bodyGeo, kit.mat));
+
+  // ---- Arms (pivot at shoulder; geometry hangs down -Y)
+  const armGeo = kit.build([
+    { w:0.14, h:0.16, d:0.17, y:-0.08, faces:F(A.sleeve, A.sleeve, A.sleeve, A.sleeveTop, A.sleeveD) },
+    { w:0.12, h:0.24, d:0.15, y:-0.28, rect:A.armSkin },
+    { w:0.13, h:0.11, d:0.16, y:-0.455, rect:A.hand }
+  ]);
+  const mkArm = function(x){ const p = new THREE.Group(); p.position.set(x, 1.13, 0); p.add(new THREE.Mesh(armGeo, kit.mat)); cg.add(p); return p; };
+  player.armL = mkArm(-0.295); player.armR = mkArm(0.295);
+
+  // ---- Legs (pivot at hip: blue shorts + skin shin + white/pink blocky sneaker)
+  const legGeo2 = kit.build([
+    { w:0.19, h:0.22, d:0.21, y:-0.11, faces:F(A.shorts, A.shorts, A.shorts, A.shortsTop, A.shortsTop) },
+    { w:0.17, h:0.20, d:0.19, y:-0.32, rect:A.legSkin },
+    { w:0.20, h:0.105, d:0.31, y:-0.4725, z:-0.035, faces:F(A.shoeToe, A.shoeBack, A.shoeSide, A.shoeTop, A.shoeSole) }
+  ]);
+  const mkLeg = function(x){ const p = new THREE.Group(); p.position.set(x, 0.73, 0); p.add(new THREE.Mesh(legGeo2, kit.mat)); cg.add(p); return p; };
+  player.legL = mkLeg(-0.12); player.legR = mkLeg(0.12);
+
+  // ---- Blocky multi-segment flowing red scarf (5 chained pivots waving in the wind)
+  const scarfBase = new THREE.Group(); scarfBase.position.set(0.04, 1.165, 0.145); cg.add(scarfBase);
+  const scarfDefs = [
+    [0.21, 0.090, 0.17, 0],
+    [0.19, 0.085, 0.16, 0],
+    [0.17, 0.080, 0.16, 0],
+    [0.15, 0.075, 0.15, 0],
+    [0.135, 0.070, 0.21, 1]
+  ];
+  let scarfParent = scarfBase;
+  player.scarfSegs = [];
+  for(let si = 0; si < scarfDefs.length; si++){
+    const sd = scarfDefs[si];
+    const piv = new THREE.Group();
+    piv.position.set(0, 0, si === 0 ? 0 : scarfDefs[si - 1][2]);
+    scarfParent.add(piv);
+    const tip = !!sd[3];
+    const sg = kit.build([{ w:sd[0], h:sd[1], d:sd[2], z:sd[2] / 2, faces:{ px:tip ? A.scarfTip : A.scarfSide, nx:tip ? A.scarfTip : A.scarfSide, py:tip ? A.scarfTip : A.scarfTop, ny:A.scarfD, pz:tip ? A.scarfTip : A.scarfSide, nz:A.scarfSide } }]);
+    piv.add(new THREE.Mesh(sg, kit.mat));
+    player.scarfSegs.push({ pivot:piv });
+    scarfParent = piv;
+  }
+  player.scarf = scarfBase;
+  kit.tex.needsUpdate = true;
 
   // ---- Hang glider (orange/yellow delta wing like the reference)
   const gg = player.gliderGroup; gg.position.y = 1.18;
@@ -1198,21 +1574,21 @@ playerRoot.add(player.gliderGroup);
   gg.add(wing);
   // leading edge / spars
   const sparMat = new THREE.MeshLambertMaterial({ color:0xd23a1e });
-  function spar(ax,ay,az,bx,by,bz,r){
+  function spar(ax,ay,az,bx,by,bz,r,mat){
     const a = new THREE.Vector3(ax,ay,az), b = new THREE.Vector3(bx,by,bz);
     const len = a.distanceTo(b);
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 5), sparMat);
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 5), mat || sparMat);
     m.position.copy(a).add(b).multiplyScalar(0.5);
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), b.clone().sub(a).normalize());
     gg.add(m); return m;
   }
   spar(0,1.36,-1.63, -2.16,0.87,1.19, 0.035); spar(0,1.36,-1.63, 2.16,0.87,1.19, 0.035);
   spar(0,1.36,-1.63, 0,0.76,0.93, 0.035);
-  // control frame
+  // control frame: base bar in front of the hero's face (hands grip it at x = ±0.41) + A-frame downtubes to the wing
   const frameMat = new THREE.MeshLambertMaterial({ color:0x2b2f36 });
-  const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.1, 6), frameMat); bar.rotation.z = Math.PI/2; bar.position.set(0, 0.48, -0.05); gg.add(bar);
-  const sL = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.86, 5), frameMat); sL.position.set(-0.44, 0.86, -0.18); sL.rotation.z = 0.5; sL.rotation.x = -0.28; gg.add(sL);
-  const sR = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.86, 5), frameMat); sR.position.set(0.44, 0.86, -0.18); sR.rotation.z = -0.5; sR.rotation.x = -0.28; gg.add(sR);
+  const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.2, 6), frameMat); bar.rotation.z = Math.PI/2; bar.position.set(0, 0.35, -0.31); gg.add(bar);
+  spar(-0.55, 0.35, -0.31, -0.70, 1.20, -0.72, 0.030, frameMat);
+  spar(0.55, 0.35, -0.31, 0.70, 1.20, -0.72, 0.030, frameMat);
   gg.visible = false; gg.scale.setScalar(0.001);
 
   // ---- Shield bubble
@@ -1226,6 +1602,19 @@ playerRoot.add(player.gliderGroup);
   const shadow = new THREE.Mesh(shGeo, new THREE.MeshBasicMaterial({ color:0x02241a, transparent:true, opacity:0.24, depthWrite:false }));
   shadow.position.y = 0.18; player.shadow = shadow; scene.add(shadow);
 })();
+
+// Blocky scarf chain: waves in the river wind on the water and whips up behind during glide
+function animateScarf(t, glide, bankCur){
+  const segs = player.scarfSegs; if(!segs || !segs.length) return;
+  const spd = glide ? 14.5 : 9.6;
+  const baseX = glide ? -0.22 : -0.06;
+  const baseY = glide ? 0.28 : 0.17;
+  for(let i = 0; i < segs.length; i++){
+    const p = segs[i].pivot;
+    p.rotation.x = baseX + Math.sin(t * spd - i * 1.0) * (glide ? 0.10 : (0.16 + i * 0.02));
+    p.rotation.y = baseY + Math.sin(t * spd * 0.78 - i * 0.85 - 0.6) * (glide ? 0.09 : (0.16 + i * 0.02)) - bankCur * (0.08 + i * 0.03);
+  }
+}
 
 function applySkin(key){
   const s = SKINS[key] || SKINS.pink;
@@ -1575,6 +1964,7 @@ function resetRun(){
 
 function startGame(){
   Sound.resume();
+  Sound.setMusicMode('play');
   resetRun();
   state = 'playing';
   showScreen(null);
@@ -1589,6 +1979,7 @@ function goHome(){
   resetAttract();
   refreshHome();
   Sound.loops(0.05, 0);
+  Sound.setMusicMode('home');
   if(pgReady) pgInterstitialMaybe('home');
 }
 function resetAttract(){
@@ -1605,6 +1996,7 @@ function pauseGame(silent){
   state = 'paused';
   showScreen('pause');
   Sound.loops(0, 0);
+  Sound.setMusicMode('pause');
   if(!silent) Sound.ui();
 }
 function resumeGame(){
@@ -1612,6 +2004,7 @@ function resumeGame(){
   state = 'playing';
   showScreen(null);
   Sound.resume();
+  Sound.setMusicMode('play');
   lastT = performance.now();
 }
 function restartFromPause(){ Sound.ui(); startGame(); }
@@ -1628,7 +2021,7 @@ function crash(){
   playerRoot.rotation.set(0, 0, 0);
   shake = 0.7;
   combo = 1; boostTimer = 0;
-  Sound.splash(); Sound.loops(0, 0);
+  Sound.splash(); Sound.loops(0, 0); Sound.setMusicMode('over');
   splashBurst(playerX, playerZ, true);
   updateShieldVisual();
   const finalScore = Math.floor(points);
@@ -1677,6 +2070,7 @@ function reviveNow(){
   $('hud').classList.remove('hidden');
   updateShieldVisual();
   Sound.shield();
+  Sound.setMusicMode('play');
   splashBurst(playerX, playerZ, false);
   lastT = performance.now();
 }
@@ -2032,18 +2426,18 @@ function updatePlaying(dt){
   player.boardGroup.scale.setScalar(Math.max(0.001, player.boardScale));
 
   // arms & legs pose
-  const armTargetL = gliding ? 2.55 : -0.95 - bankCur*0.7;
-  const armTargetR = gliding ? -2.55 : 0.95 - bankCur*0.7;
+  const armTargetL = gliding ? -2.887 : -0.95 - bankCur*0.7;
+  const armTargetR = gliding ? 2.887 : 0.95 - bankCur*0.7;
   player.armL.rotation.z = damp(player.armL.rotation.z, armTargetL, 12, dt);
   player.armR.rotation.z = damp(player.armR.rotation.z, armTargetR, 12, dt);
-  player.armL.rotation.x = damp(player.armL.rotation.x, gliding ? 0.25 : 0, 10, dt);
-  player.armR.rotation.x = damp(player.armR.rotation.x, gliding ? 0.25 : 0, 10, dt);
+  player.armL.rotation.x = damp(player.armL.rotation.x, gliding ? -0.66 : 0, 10, dt);
+  player.armR.rotation.x = damp(player.armR.rotation.x, gliding ? -0.66 : 0, 10, dt);
   const legSwing = gliding ? Math.sin(runTime*5)*0.35 : Math.sin(runTime*3+bankCur*4)*0.12;
   player.legL.rotation.x = damp(player.legL.rotation.x, -legSwing - (gliding?0.25:0.06), 10, dt);
   player.legR.rotation.x = damp(player.legR.rotation.x, legSwing - (gliding?0.25:0.06), 10, dt);
   player.charGroup.position.y = gliding ? 0.05 : (Math.abs(bankCur) > 0.15 ? 0.0 : 0.02*Math.sin(runTime*6));
-  // scarf flutter
-  player.scarf.rotation.x = 0.25 + Math.sin(runTime*9)*0.18; player.scarf.rotation.y = Math.sin(runTime*6)*0.2 - bankCur*0.5;
+  // scarf flutter (blocky chain streams back + whips up in glide)
+  animateScarf(runTime, gliding, bankCur);
 
   // shield bubble
   if(player.shield.visible){
@@ -2232,7 +2626,7 @@ function updateAttract(dt){
   player.armL.rotation.z = -0.95 + Math.sin(time*1.2)*0.12;
   player.armR.rotation.z = 0.95 + Math.sin(time*1.2+1)*0.12;
   player.legL.rotation.x = Math.sin(time*1.2)*0.06; player.legR.rotation.x = -Math.sin(time*1.2)*0.06;
-  player.scarf.rotation.x = 0.25 + Math.sin(time*5)*0.15;
+  animateScarf(time, false, Math.sin(time*0.9)*0.06);
   wakeUniforms.uOpacity.value = damp(wakeUniforms.uOpacity.value, 0.55, 3, dt);
   wakeUniforms.uTime.value = time;
   wake.position.set(playerX + 0.05, 0.16, 7.5);
@@ -2263,6 +2657,7 @@ function frame(now){
   if(state === 'playing'){
     updatePlaying(dt);
     Sound.loops(gliding ? 0.02 : clamp(0.07 + (speed-15)*0.004, 0.05, 0.16), gliding ? 0.16 : 0);
+    Sound.setMusicMode((gliding || boostTimer > 0) ? 'glide' : 'play');
   } else if(state === 'home'){
     updateAttract(dt);
   } else {
@@ -2312,13 +2707,16 @@ window.__JSS = {
   },
   get drawCalls(){ return renderer.info.render.calls; },
   get tris(){ return renderer.info.render.triangles; },
+  get music(){ return Sound.musicInfo(); },
+  get muted(){ return mutedNow(); },
+  get lane(){ return laneIdx; },
   start: function(){ startGame(); },
   home: function(){ goHome(); },
   shop: function(){ openShop(); },
   closeShop: function(){ closeShop(); },
   pause: function(){ pauseGame(); },
   resume: function(){ resumeGame(); },
-  rampAhead: function(dist){
+  rampAhead: function(dist, bare){
     const d = dist || 26;
     const li = clamp(laneIdx, 0, 2);
     // clear ground obstacles and stray ramps/rings so the test can glide cleanly
@@ -2327,7 +2725,7 @@ window.__JSS = {
     pools.rings.forEach(function(r){ if(r.active && r.z < playerZ + 6) release(r); });
     const z = playerZ - d;
     const r = placeRamp(z, li);
-    if(r) spawnGlidePath(z, li);
+    if(r && !bare) spawnGlidePath(z, li);
     return r ? z : null;
   },
   coinAhead: function(dist, n){
