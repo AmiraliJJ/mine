@@ -4,11 +4,11 @@
 <meta charset="UTF-8">
 <script src="https://bridge.playgama.com/v2/stable/playgama-bridge.js" onerror="window.__pgSdkFailed=true"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#0b3b2a">
-<meta name="description" content="Jungle Surf 3D — ride a pink surfboard down a misty jungle river, launch off ramps and glide through boost rings.">
+<meta name="theme-color" content="#0e6fb8">
+<meta name="description" content="Jungle Surf 3D — ride a pink surfboard down a bright azure jungle river, launch off ramps and glide through boost rings.">
 <title>Jungle Surf 3D</title>
-<!-- Jungle Surf 3D v2 — Minecraft-style voxel hero + procedural tropical music loop -->
-<meta name="game-version" content="jungle-surf-3d-v2">
+<!-- Jungle Surf 3D v3 — azure blue river, pixel sun, high-contrast obstacles, accelerating tropical tune -->
+<meta name="game-version" content="jungle-surf-3d-v3">
 <style>
   :root{
     --pink:#ff4fa3; --pink-d:#c2226f; --amber:#ffc233; --amber-d:#b47a00;
@@ -453,44 +453,52 @@ function initBridge(){
 /* =====================================================================
    AUDIO (procedural Web Audio — no external files)
    ===================================================================== */
-/* ---------- Upbeat tropical background music: 120 BPM, C major, I–V–vi–IV, 8 bars ---------- */
-const MUSIC_BPM = 120;
-const MUSIC_STEP = 60 / MUSIC_BPM / 4;      // 16th note = 0.125 s
-const MUSIC_STEPS = 8 * 16;                 // 128 sixteenths = 16 s loop
+/* ---------- v3 song: "Lagoon Rush" — D major I–vi–IV–V steel-pan + chiptune arps, tempo climbs 114 → 160 BPM with distance/speed ---------- */
+const MUSIC_BPM_MIN = 114;
+const MUSIC_BPM_MAX = 160;
+const MUSIC_BPM_BOOST = 162;                // extra kick while boosting / gliding fast
+const MUSIC_STEPS = 8 * 16;                 // 128 sixteenths (8 bars)
 const MUSIC_MODES = {                       // dynamic mix: brighter/energetic in glide, muffled on pause/over/home
-  play:  { gain:0.80, cutoff:5200 },
+  play:  { gain:0.80, cutoff:5600 },
   glide: { gain:0.95, cutoff:15000 },
-  home:  { gain:0.42, cutoff:1700 },
+  home:  { gain:0.42, cutoff:1900 },
   pause: { gain:0.20, cutoff:650 },
   over:  { gain:0.26, cutoff:800 }
 };
-const MUSIC_NOTE = { C4:261.63, D4:293.66, E4:329.63, F4:349.23, G4:392.00, A4:440.00, B4:493.88,
-  C5:523.25, D5:587.33, E5:659.25, F5:698.46, G5:783.99, A5:880.00, B5:987.77,
-  C6:1046.50, D6:1174.66, E6:1318.51 };
-const MUSIC_PROG = ['C','G','Am','F','C','G','Am','F'];
+const MUSIC_NOTE = { A3:220.00, B3:246.94, 'C#4':277.18, D4:293.66, E4:329.63, 'F#4':369.99, G4:392.00, A4:440.00, B4:493.88,
+  'C#5':554.37, D5:587.33, E5:659.25, 'F#5':739.99, G5:783.99, A5:880.00, B5:987.77, 'C#6':1108.73, D6:1174.66 };
+const MUSIC_PROG = ['D','Bm','G','A','D','Bm','G','A'];
 const MUSIC_CHORD = {
-  C:  { root:65.41,  pad:[329.63, 392.00, 523.25] },
-  G:  { root:98.00,  pad:[293.66, 392.00, 493.88] },
-  Am: { root:110.00, pad:[329.63, 440.00, 523.25] },
-  F:  { root:87.31,  pad:[349.23, 440.00, 523.25] }
+  D:  { root:73.42, pad:[293.66, 369.99, 440.00], arp:[587.33, 739.99, 880.00] },
+  Bm: { root:61.74, pad:[293.66, 369.99, 493.88], arp:[587.33, 739.99, 987.77] },
+  G:  { root:49.00, pad:[293.66, 392.00, 493.88], arp:[587.33, 783.99, 987.77] },
+  A:  { root:55.00, pad:[277.18, 329.63, 440.00], arp:[554.37, 659.25, 880.00] }
 };
-// 8-bar marimba / kalimba hook: [16th-step, note, length-in-16ths]
+// 8-bar island-adventure hook (D major pentatonic): [16th-step, note, length]
 const MUSIC_MELODY = [
-  [[0,'G4',3],[2,'C5',3],[4,'E5',4],[8,'D5',2],[10,'E5',2],[12,'G5',4]],
-  [[0,'D5',2],[2,'G5',2],[4,'B5',2],[6,'G5',2],[8,'E5',2],[10,'D5',2],[12,'B4',2],[14,'D5',2]],
-  [[0,'C5',2],[2,'E5',2],[4,'A5',4],[8,'G5',2],[10,'E5',2],[12,'C5',4]],
-  [[0,'F5',2],[2,'A5',2],[4,'C6',4],[8,'A5',2],[10,'G5',2],[12,'F5',4]],
-  [[0,'E5',2],[2,'G5',2],[4,'C6',4],[8,'B5',2],[10,'G5',2],[12,'E5',4]],
-  [[0,'D5',2],[2,'G5',2],[4,'B5',4],[8,'A5',2],[10,'G5',2],[12,'D5',4]],
-  [[0,'E5',2],[2,'A5',2],[4,'C6',4],[8,'B5',2],[10,'A5',2],[12,'E5',4]],
-  [[0,'F5',2],[2,'A5',2],[4,'C6',2],[6,'A5',2],[8,'G5',2],[10,'F5',2],[12,'E5',4]]
+  [[0,'A4',2],[2,'D5',2],[4,'E5',2],[6,'F#5',2],[8,'E5',1],[9,'D5',1],[10,'E5',2],[12,'F#5',2],[14,'A5',2]],
+  [[0,'B5',2],[2,'A5',2],[4,'F#5',2],[6,'A5',2],[8,'B5',2],[10,'A5',1],[11,'F#5',1],[12,'E5',4]],
+  [[0,'F#5',2],[2,'E5',2],[4,'D5',2],[6,'E5',2],[8,'F#5',2],[10,'B4',2],[12,'D5',4]],
+  [[0,'E5',2],[2,'F#5',2],[4,'A5',2],[6,'B5',2],[8,'A5',2],[10,'F#5',2],[12,'E5',2],[14,'D5',2]],
+  [[0,'G5',2],[2,'F#5',2],[4,'E5',2],[6,'D5',2],[8,'B4',2],[10,'D5',2],[12,'E5',4]],
+  [[0,'G5',2],[2,'A5',2],[4,'B5',2],[6,'A5',2],[8,'G5',2],[10,'E5',2],[12,'D5',4]],
+  [[0,'E5',2],[2,'A5',2],[4,'B5',2],[6,'A5',2],[8,'E5',2],[10,'C#5',2],[12,'E5',2],[14,'A5',2]],
+  [[0,'B5',2],[2,'A5',2],[4,'E5',2],[6,'C#5',2],[8,'D5',2],[10,'E5',2],[12,'A5',4]]
 ];
-// bass groove per bar: [16th-step, root-multiplier, velocity]
-const MUSIC_BASS = [[0,1.0,0.20],[3,1.0,0.14],[6,1.5,0.16],[8,1.0,0.20],[11,1.0,0.14],[14,1.5,0.16]];
+// bouncy bass groove per bar: [16th-step, root-multiplier, velocity]
+const MUSIC_BASS = [[0,1.0,0.24],[2,1.0,0.12],[4,2.0,0.16],[6,1.5,0.14],[8,1.0,0.22],[10,1.0,0.12],[12,2.0,0.16],[14,1.5,0.14]];
+// tempo curve tied to run progress: 114 BPM at the start, up to 160 (162 boosting)
+function musicBpmFor(dist, spd, boosting){
+  const pd = clamp(dist / 1400, 0, 1);
+  const ps = clamp((spd - 15) / 18, 0, 1);
+  const p = Math.min(1, pd * 0.65 + ps * 0.35);
+  return MUSIC_BPM_MIN + (MUSIC_BPM_MAX - MUSIC_BPM_MIN) * p + (boosting ? (MUSIC_BPM_BOOST - MUSIC_BPM_MAX) : 0);
+}
 
 const Sound = {
   ctx:null, master:null, waterGain:null, windGain:null, noiseBuf:null, ready:false,
   mBus:null, mFilter:null, mTimer:0, mStep:0, mNext:0, mScheduled:0, mSteps:0, musicMode:'',
+  bpm:MUSIC_BPM_MIN, bpmTarget:MUSIC_BPM_MIN, _lastTick:0,
   init:function(){
     if(this.ready) return;
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -550,21 +558,30 @@ const Sound = {
       }catch(e){}
     }
   },
+  setBpmTarget:function(bpm, snap){
+    this.bpmTarget = clamp(bpm, MUSIC_BPM_MIN, MUSIC_BPM_BOOST);
+    if(snap) this.bpm = this.bpmTarget;
+  },
   musicInfo:function(){
     return { ready:this.ready, ctxState:this.ctx ? this.ctx.state : 'none', mode:this.musicMode, step:this.mStep,
       running:!!this.mTimer, steps:this.mSteps, scheduled:this.mScheduled,
+      bpm:Math.round(this.bpm*10)/10, bpmTarget:Math.round(this.bpmTarget*10)/10, bpmMin:MUSIC_BPM_MIN, bpmMax:MUSIC_BPM_MAX,
       busGain:this.mBus ? this.mBus.gain.value : 0, cutoff:this.mFilter ? this.mFilter.frequency.value : 0 };
   },
   musicTick:function(){
     try{
       if(!this.ctx || !this.mBus) return;
       const now = this.ctx.currentTime;
+      // glide the tempo smoothly toward its target (never jarring)
+      if(!this._lastTick || now < this._lastTick) this._lastTick = now;
+      const dtT = Math.min(0.2, Math.max(0, now - this._lastTick)); this._lastTick = now;
+      this.bpm += (this.bpmTarget - this.bpm) * (1 - Math.exp(-dtT * 1.6));
       if(this.ctx.state !== 'running' || mutedNow()){ this.mNext = now + 0.05; return; }
       if(!this.mNext || this.mNext < now - 0.35) this.mNext = now + 0.04;
       let guard = 0;
       while(this.mNext < now + 0.14 && guard++ < 8){
         this.musicStep(this.mStep, this.mNext);
-        this.mNext += MUSIC_STEP;
+        this.mNext += 60 / this.bpm / 4;      // 16th-note length from the current BPM
         this.mStep = (this.mStep + 1) % MUSIC_STEPS;
         this.mSteps++;
       }
@@ -597,12 +614,34 @@ const Sound = {
     s.onended = function(){ try{ g.disconnect(); }catch(e){} };
     this.mScheduled++;
   },
-  mMarimba:function(t, freq, vel){
-    // warm pluck + kalimba 2nd harmonic + tiny mallet click
-    this.mPluck(t, freq, vel, 0.34, 'triangle');
-    this.mPluck(t, freq * 2, vel * 0.30, 0.15, 'sine');
-    this.mPluck(t, freq * 4, vel * 0.08, 0.06, 'sine');
-    this.mNoise(t, 0.018, vel * 0.22, 4600, 'highpass', 0.8);
+  mSteel:function(t, freq, vel){
+    // island steel-pan lead: warm triangle body + detuned sine shimmer + octave/fifth sparkle + mallet click
+    this.mPluck(t, freq, vel, 0.30, 'triangle');
+    this.mPluck(t, freq * 1.006, vel * 0.55, 0.27, 'sine');
+    this.mPluck(t, freq * 2, vel * 0.34, 0.13, 'sine');
+    this.mPluck(t, freq * 3, vel * 0.11, 0.07, 'sine');
+    this.mNoise(t, 0.016, vel * 0.26, 5200, 'highpass', 0.8);
+  },
+  mChip:function(t, freq, vel, dur, type){
+    this.mPluck(t, freq, vel, dur || 0.08, type || 'square');
+  },
+  mKick:function(t, vel){
+    if(!this.ctx || !this.mBus) return;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(155, t);
+    o.frequency.exponentialRampToValueAtTime(44, t + 0.10);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vel, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.20);
+    o.connect(g); g.connect(this.mBus);
+    o.start(t); o.stop(t + 0.22);
+    o.onended = function(){ try{ g.disconnect(); }catch(e){} };
+    this.mScheduled++;
+  },
+  mSnare:function(t, vel){
+    this.mNoise(t, 0.11, vel, 1900, 'bandpass', 0.9);
+    this.mPluck(t, 185, vel * 0.55, 0.07, 'triangle');
   },
   mBass:function(t, freq, vel, dur){
     this.mPluck(t, freq, vel, dur, 'sine');
@@ -647,34 +686,43 @@ const Sound = {
     const bar = Math.floor(step / 16), s = step % 16;
     const ch = MUSIC_CHORD[MUSIC_PROG[bar]];
     const glide = this.musicMode === 'glide';
-    // marimba / kalimba melody
+    // steel-pan lead hook
     const mel = MUSIC_MELODY[bar];
     for(let i = 0; i < mel.length; i++){
       if(mel[i][0] === s){
         const f = MUSIC_NOTE[mel[i][1]];
-        this.mMarimba(t, f, 0.085 * Math.max(0.55, 1.25 - f / 2200));
+        this.mSteel(t, f, 0.095 * Math.max(0.55, 1.25 - f / 2300));
       }
     }
-    // sub / plucked bass groove
+    // chiptune arp sparkle (square 16ths on the off-beats, octave pops every beat)
+    if(s % 2 === 1) this.mChip(t, ch.arp[(((s - 1) / 2) + bar) % 3], 0.020, 0.07, 'square');
+    if(s % 4 === 2) this.mChip(t, ch.arp[((s >> 2) + bar) % 3] * 2, 0.013, 0.06, 'square');
+    // bouncy bass groove
     for(let i = 0; i < MUSIC_BASS.length; i++){
-      if(MUSIC_BASS[i][0] === s) this.mBass(t, ch.root * MUSIC_BASS[i][1], MUSIC_BASS[i][2], 0.24);
+      if(MUSIC_BASS[i][0] === s) this.mBass(t, ch.root * MUSIC_BASS[i][1], MUSIC_BASS[i][2], 0.22);
     }
-    // warm chord pad on the downbeat + gentle off-beat stabs
-    if(s === 0) this.mPad(t, ch.pad, 1.9, 0.020);
-    if(s === 2 || s === 6 || s === 10 || s === 14) this.mStab(t, ch.pad, 0.016);
-    // island percussion: soft kick, conga off-beats, shaker 8ths, hi-hat ghosts, rim click on 2 & 4
-    if(s === 0 || s === 8) this.mBongo(t, 92, 0.085);
-    if(s === 6 || s === 14) this.mBongo(t, 210, 0.055);
-    else if(s === 11) this.mBongo(t, 320, 0.035);
+    // warm chord pad on the downbeat + bright off-beat stabs
+    if(s === 0) this.mPad(t, ch.pad, 1.9, 0.022);
+    if(s === 2 || s === 6 || s === 10 || s === 14) this.mStab(t, ch.pad, 0.020);
+    // driving island-arcade percussion: four-on-the-floor kick, snare on 2 & 4, congas, 16th shaker
+    if(s === 0 || s === 4 || s === 8 || s === 12) this.mKick(t, 0.15);
+    if(s === 14 && (bar % 2 === 1)) this.mKick(t, 0.085);
+    if(s === 4 || s === 12) this.mSnare(t, 0.10);
+    if(s === 3) this.mBongo(t, 215, 0.060);
+    else if(s === 6) this.mBongo(t, 290, 0.050);
+    else if(s === 10) this.mBongo(t, 200, 0.055);
+    else if(s === 11) this.mBongo(t, 335, 0.042);
+    else if(s === 14) this.mBongo(t, 245, 0.050);
+    else if(s === 15) this.mBongo(t, 355, 0.035);
     if(s % 2 === 0){
       const acc = (s % 4 === 2);
-      this.mNoise(t, acc ? 0.045 : 0.03, acc ? 0.040 : 0.020, acc ? 6400 : 8200, 'highpass', 0.6);
+      this.mNoise(t, acc ? 0.045 : 0.030, acc ? 0.038 : 0.018, acc ? 6600 : 8400, 'highpass', 0.6);
+    } else {
+      this.mNoise(t, 0.022, 0.010, 9200, 'highpass', 0.6);
     }
-    if(s % 4 === 3) this.mNoise(t, 0.022, 0.012, 9000, 'highpass', 0.6);
-    if(s === 4 || s === 12) this.mNoise(t, 0.03, 0.032, 1900, 'bandpass', 1.2);
-    // glide / boost rings: sparkling octave chimes (brighter energy)
+    // glide / boost rings: sparkling high arp chimes (brighter energy)
     if(glide && s % 2 === 0){
-      this.mPluck(t, ch.pad[(s / 2 + bar) % 3] * 2, 0.022, 0.22, 'sine');
+      this.mPluck(t, ch.arp[(s / 2 + bar) % 3] * 2, 0.024, 0.20, 'sine');
     }
   },
   tone:function(freq, dur, type, vol, slideTo, delay){
@@ -808,7 +856,7 @@ try{
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 
-const FOG_HEX = 0xdfe6b2;
+const FOG_HEX = 0xbfe9ea;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(FOG_HEX);
 scene.fog = new THREE.Fog(FOG_HEX, 52, 232);
@@ -823,11 +871,11 @@ const fillLight = new THREE.DirectionalLight(0x9fe4ff, 0.38); fillLight.position
 const skyMat = new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite:false, fog:false,
   uniforms:{
-    topColor:{ value:new THREE.Color(0x2f9be0) },
-    midColor:{ value:new THREE.Color(0x9de2f2) },
+    topColor:{ value:new THREE.Color(0x1c86e6) },
+    midColor:{ value:new THREE.Color(0x8fe0f6) },
     botColor:{ value:new THREE.Color(FOG_HEX) },
     sunColor:{ value:new THREE.Color(0xfff2b0) },
-    sunDir:{ value:new THREE.Vector3(-0.18, 0.10, -1).normalize() }
+    sunDir:{ value:new THREE.Vector3(-0.18, 0.12, -1).normalize() }
   },
   vertexShader:[
     'varying vec3 vDir;',
@@ -848,22 +896,66 @@ const skyMat = new THREE.ShaderMaterial({
 const sky = new THREE.Mesh(new THREE.SphereGeometry(460, 24, 12), skyMat);
 sky.frustumCulled = false; sky.renderOrder = -10; scene.add(sky);
 
-const sunSpriteMat = new THREE.SpriteMaterial({ map:(function(){
-  const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d');
-  const gr = g.createRadialGradient(64,64,0,64,64,64);
-  gr.addColorStop(0,'rgba(255,250,220,1)'); gr.addColorStop(0.25,'rgba(255,240,170,0.75)'); gr.addColorStop(0.6,'rgba(255,225,140,0.20)'); gr.addColorStop(1,'rgba(255,220,130,0)');
-  g.fillStyle = gr; g.fillRect(0,0,128,128); const t = new THREE.CanvasTexture(cv); return t;
-})(), transparent:true, depthWrite:false, depthTest:true, blending:THREE.AdditiveBlending, fog:false });
-const sunSprite = new THREE.Sprite(sunSpriteMat); sunSprite.scale.set(72,72,1); sunSprite.position.set(-64, 42, -430); scene.add(sunSprite);
+/* ---------- Chunky pixel-art sun (voxel / Minecraft style, sharp nearest-filtered pixels) ---------- */
+const pixelSun = (function(){
+  // 16x16 pixel art: bright golden-white core, yellow body, orange rim + chunky short rays
+  const cv = document.createElement('canvas'); cv.width = cv.height = 16;
+  const g = cv.getContext('2d');
+  g.clearRect(0,0,16,16);
+  for(let y=0;y<16;y++) for(let x=0;x<16;x++){
+    const dx = Math.abs(x - 7.5), dy = Math.abs(y - 7.5);
+    const d = Math.max(dx, dy);
+    let col = null;
+    if(d <= 3.5) col = '#fffdf0';                    // white-gold core 8x8
+    else if(d <= 4.5) col = '#fff27a';               // warm yellow
+    else if(d <= 5.5) col = '#ffc828';               // golden ring
+    else if(d <= 6.5) col = '#ff8f1e';               // orange pixel rim
+    else if((x >= 7 && x <= 8) && (y <= 1 || y >= 14)) col = 'rgba(255,226,110,0.92)';   // vertical ray nubs
+    else if((y >= 7 && y <= 8) && (x <= 1 || x >= 14)) col = 'rgba(255,226,110,0.92)';   // horizontal ray nubs
+    if(col){ g.fillStyle = col; g.fillRect(x, y, 1, 1); }
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false; tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.SpriteMaterial({ map:tex, transparent:true, depthWrite:false, depthTest:true, fog:false, alphaTest:0.02 });
+  const sp = new THREE.Sprite(mat); sp.renderOrder = 12; scene.add(sp);
+  // soft warm halo behind the disc (smooth glow, the sun itself stays chunky-pixel)
+  const hv = document.createElement('canvas'); hv.width = hv.height = 64;
+  const hg = hv.getContext('2d');
+  const gr = hg.createRadialGradient(32,32,6,32,32,32);
+  gr.addColorStop(0,'rgba(255,214,110,0.50)'); gr.addColorStop(0.5,'rgba(255,175,75,0.20)'); gr.addColorStop(1,'rgba(255,150,60,0)');
+  hg.fillStyle = gr; hg.fillRect(0,0,64,64);
+  const htex = new THREE.CanvasTexture(hv);
+  htex.magFilter = THREE.LinearFilter; htex.minFilter = THREE.LinearFilter; htex.generateMipmaps = false; htex.colorSpace = THREE.SRGBColorSpace;
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map:htex, transparent:true, depthWrite:false, depthTest:true, fog:false, blending:THREE.AdditiveBlending }));
+  halo.renderOrder = 11; scene.add(halo);
+  // anchor the sun at a fixed screen point in the upper sky (slightly left of the river axis)
+  const ndc = new THREE.Vector3();
+  const dir = new THREE.Vector3();
+  function update(){
+    const wide = window.innerWidth > window.innerHeight;
+    ndc.set(wide ? -0.16 : -0.20, wide ? 0.64 : 0.56, 0.5);
+    dir.set(ndc.x, ndc.y, 0.5).unproject(camera).sub(camera.position).normalize();
+    const dist = 300;
+    const px = camera.position.x + dir.x*dist, py = camera.position.y + dir.y*dist, pz = camera.position.z + dir.z*dist;
+    const visH = 2 * dist * Math.tan(camera.fov * Math.PI / 360);
+    const sz = visH * 0.105;
+    // gentle breathing shimmer
+    const pulse = 1 + Math.sin(time*1.7) * 0.018;
+    sp.position.set(px, py, pz); sp.scale.set(sz*pulse, sz*pulse, 1);
+    halo.position.set(px, py, pz + 0.5); halo.scale.set(sz*2.0, sz*2.0, 1);
+  }
+  return { sprite:sp, halo:halo, update:update };
+})();
 
 /* =====================================================================
    RIVER WATER
    ===================================================================== */
 const waterUniforms = {
   uTime:{ value:0 },
-  uDeep:{ value:new THREE.Color(0x06382e) },
-  uEmerald:{ value:new THREE.Color(0x178c62) },
-  uFoam:{ value:new THREE.Color(0xf4fff8) },
+  uDeep:{ value:new THREE.Color(0x0b6bdc) },
+  uEmerald:{ value:new THREE.Color(0x33d4f2) },
+  uFoam:{ value:new THREE.Color(0xf6ffff) },
   uFog:{ value:new THREE.Color(FOG_HEX) },
   uFogNear:{ value:52 },
   uFogFar:{ value:232 }
@@ -916,21 +1008,21 @@ const waterUniforms = {
       '  float n2 = sin(vW.z*0.75 - uTime*2.0 + vW.x*0.55);',
       '  float n3 = sin(vW.x*2.6 + vW.z*1.7 + uTime*2.6);',
       '  float rip = n1*0.5 + n2*0.35 + n3*0.15;',
-      '  vec3 col = mix(uDeep, uEmerald, 0.34 + 0.24*rip + 0.18*smoothstep(3.0, 6.5, rx));',
+      '  vec3 col = mix(uDeep, uEmerald, 0.44 + 0.26*rip + 0.20*smoothstep(2.5, 6.5, rx));',
       '  float dcam = distance(vW, cameraPosition);',
       '  float bands = smoothstep(0.45, 0.95, 0.5 + 0.5*sin(vW.z*1.35 + vW.x*0.85 - uTime*2.1 + sin(vW.x*0.7 + uTime*0.7)*1.5));',
-      '  col = mix(col, col*1.16 + vec3(0.03, 0.07, 0.05), bands*0.30*edge);',
+      '  col = mix(col, col*1.10 + vec3(0.06, 0.13, 0.15), bands*0.36*edge);',
       '  float path = exp(-pow(rx / (1.0 + dcam*0.075), 2.0));',
       '  float shimmer = sin(vW.x*7.5 + uTime*3.1 + sin(vW.z*2.3 + uTime*1.3)*2.0) * sin(vW.z*6.5 - uTime*2.6 + sin(vW.x*1.9)*1.5);',
       '  float glint = pow(max(0.0, shimmer), 14.0);',
-      '  col += vec3(1.0, 0.96, 0.78) * (path * (0.07 + glint*0.55) + glint*0.20*edge);',
+      '  col += vec3(1.0, 0.98, 0.88) * (path * (0.10 + glint*0.65) + glint*0.24*edge);',
       '  float spMask = smoothstep(0.35, 0.85, 0.5 + 0.5*sin(vW.z*0.37 + vW.x*0.21 + 2.0));',
       '  float sp = pow(max(0.0, sin(vW.x*6.1 + uTime*2.7 + sin(vW.z*3.1)*2.0) * sin(vW.z*5.3 - uTime*2.1 + sin(vW.x*2.3)*1.5)), 36.0);',
-      '  col += vec3(1.0, 0.98, 0.9) * sp * 0.42 * edge * spMask;',
+      '  col += vec3(1.0, 1.0, 0.95) * sp * 0.50 * edge * spMask;',
       '  float shore = smoothstep(6.35, 6.62, rx) * smoothstep(7.15, 6.82, rx);',
       '  float sfn = 0.5 + 0.5*sin(vW.z*0.9 + uTime*2.2 + sin(vW.x)*1.5);',
-      '  col = mix(col, vec3(0.86, 0.96, 0.90), shore * sfn * 0.42);',
-      '  col *= mix(0.62, 1.0, edge);',
+      '  col = mix(col, vec3(0.96, 1.0, 1.0), shore * sfn * 0.55);',
+      '  col *= mix(0.84, 1.0, edge);',
       '  float f = smoothstep(uFogNear, uFogFar, dcam);',
       '  col = mix(col, uFog, f);',
       '  gl_FragColor = vec4(col, 1.0);',
@@ -1228,6 +1320,33 @@ const foamTex = (function(){
 })();
 
 const wakeUniforms = { uTime:{ value:0 }, uColor:{ value:new THREE.Color(0xffffff) }, uOpacity:{ value:0 } };
+
+/* ragged white foam/splash collar ring drawn on the water around every obstacle */
+const foamRingTex = (function(){
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d');
+  g.clearRect(0,0,128,128);
+  for(let i=0;i<84;i++){
+    const a = i/84 * Math.PI*2 + (Math.random()-0.5)*0.14;
+    const rad = 47 + (Math.random()-0.5)*7;
+    const x = 64 + Math.cos(a)*rad, y = 64 + Math.sin(a)*rad;
+    const r = 4 + Math.random()*6.5;
+    const gr = g.createRadialGradient(x,y,0,x,y,r);
+    gr.addColorStop(0,'rgba(255,255,255,'+(0.72+Math.random()*0.26)+')');
+    gr.addColorStop(0.62,'rgba(255,255,255,0.42)');
+    gr.addColorStop(1,'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x,y,r,0,Math.PI*2); g.fill();
+  }
+  // crisp inner foam ring line
+  g.strokeStyle = 'rgba(255,255,255,0.7)'; g.lineWidth = 3.5; g.beginPath(); g.arc(64,64,43,0,Math.PI*2); g.stroke();
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+function makeFoamRing(sx, sz, opacity){
+  const geo = new THREE.PlaneGeometry(1,1); geo.rotateX(-Math.PI/2);
+  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map:foamRingTex, transparent:true, opacity:opacity===undefined?0.95:opacity, depthWrite:false, side:THREE.DoubleSide, fog:false }));
+  m.scale.set(sx===undefined?2.4:sx, 1, sz===undefined?2.4:sz);
+  m.position.y = 0.11; m.renderOrder = 1;
+  return m;
+}
 const wake = (function(){
   const geo = new THREE.PlaneGeometry(3.0, 15, 4, 24); geo.rotateX(Math.PI/2);
   const mat = new THREE.ShaderMaterial({
@@ -1662,56 +1781,91 @@ function releaseAllCoins(){ for(let i=0;i<COIN_CAP;i++){ if(coins[i].active){ co
 
 function makeRing(){
   const g = new THREE.Group();
-  const core = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.15, 8, 24), new THREE.MeshBasicMaterial({ color:0x8dff6a }));
-  const glow = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.42, 8, 24), new THREE.MeshBasicMaterial({ color:0x5cff7a, transparent:true, opacity:0.28, blending:THREE.AdditiveBlending, depthWrite:false }));
-  g.add(core); g.add(glow);
+  const core = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.17, 8, 24), new THREE.MeshBasicMaterial({ color:0xe4ff2c }));
+  const glow = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.46, 8, 24), new THREE.MeshBasicMaterial({ color:0x9dff2a, transparent:true, opacity:0.32, blending:THREE.AdditiveBlending, depthWrite:false }));
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.05, 6, 24), new THREE.MeshBasicMaterial({ color:0xffffff }));
+  rim.position.z = 0.19; g.add(core); g.add(glow); g.add(rim);
   return g;
 }
 function makeTrunk(){
+  const g = new THREE.Group();
   const parts = [];
-  parts.push({ geo:(function(){ const g = new THREE.CylinderGeometry(0.5, 0.5, 1, 9); g.rotateZ(Math.PI/2); return g; })(), color:0x6f5033 });
-  for(let k=0;k<4;k++) parts.push({ geo:new THREE.IcosahedronGeometry(0.32, 0), matrix:mtx(-0.36 + k*0.24, 0.36, (hash(k*3.1)-0.5)*0.4, k, k*1.3, 0, 1.3, 0.55, 1.2), color:0x4fae3f });
-  parts.push({ geo:new THREE.CylinderGeometry(0.13, 0.16, 0.6, 6), matrix:mtx(0.25, 0.5, 0.1, 0, 0, 0.4), color:0x6f5033 });
-  for(let k=0;k<3;k++) parts.push({ geo:new THREE.CylinderGeometry(0.53, 0.53, 0.05, 9), matrix:mtx(-0.3 + k*0.3, 0, 0, 0, 0, Math.PI/2), color:0x5b3f27 });
-  return new THREE.Mesh(mergeParts(parts), obMatDS);
+  // bright warm orange-brown bark log
+  parts.push({ geo:(function(){ const c = new THREE.CylinderGeometry(0.5, 0.5, 1, 9); c.rotateZ(Math.PI/2); return c; })(), color:0xe07a2c });
+  // darker bark ring bands
+  for(let k=0;k<3;k++) parts.push({ geo:new THREE.CylinderGeometry(0.515, 0.515, 0.1, 9), matrix:mtx(-0.3 + k*0.3, 0, 0, 0, 0, Math.PI/2), color:0x9a4a12 });
+  // bright cream cut end rings (both ends, concentric)
+  for(const s of [-1, 1]){
+    parts.push({ geo:new THREE.CylinderGeometry(0.51, 0.51, 0.06, 12), matrix:mtx(s*0.5, 0, 0, 0, 0, Math.PI/2), color:0xfff4d2 });
+    parts.push({ geo:new THREE.CylinderGeometry(0.32, 0.32, 0.07, 12), matrix:mtx(s*0.505, 0, 0, 0, 0, Math.PI/2), color:0xe0a04a });
+    parts.push({ geo:new THREE.CylinderGeometry(0.14, 0.14, 0.08, 10), matrix:mtx(s*0.51, 0, 0, 0, 0, Math.PI/2), color:0xa8601c });
+  }
+  // little branch stub
+  parts.push({ geo:new THREE.CylinderGeometry(0.12, 0.15, 0.62, 6), matrix:mtx(0.25, 0.5, 0.1, 0, 0, 0.42), color:0xe07a2c });
+  // bright lime-leaf accents
+  for(let k=0;k<5;k++) parts.push({ geo:new THREE.IcosahedronGeometry(0.32, 0), matrix:mtx(-0.4 + k*0.2, 0.45, (hash(k*3.1)-0.5)*0.42, k, k*1.3, 0, 1.35, 0.6, 1.25), color: k%2 ? 0xa8ff4a : 0x62e635 });
+  g.add(new THREE.Mesh(mergeParts(parts), obMatDS));
+  // white splash/foam collar on the water (stretched with the log width by mesh.scale.x)
+  g.add(makeFoamRing(2.4, 2.4, 0.95));
+  return g;
 }
 function makeCroc(){
   const g = new THREE.Group();
   const bodyParts = [
-    { geo:new THREE.BoxGeometry(1.15, 0.36, 1.5), matrix:mtx(0, 0.2, 0), color:0x2f5a3b },
-    { geo:new THREE.BoxGeometry(0.9, 0.1, 1.3), matrix:mtx(0, 0.43, 0), color:0x4d7d52 },
-    { geo:new THREE.BoxGeometry(0.8, 0.1, 0.35), matrix:mtx(0, 0.44, -0.55, 0.15), color:0x264a30 }
+    { geo:new THREE.BoxGeometry(1.15, 0.36, 1.5), matrix:mtx(0, 0.2, 0), color:0x0c5232 },
+    { geo:new THREE.BoxGeometry(0.9, 0.1, 1.3), matrix:mtx(0, 0.43, 0), color:0x1e8a4c },
+    { geo:new THREE.BoxGeometry(0.8, 0.1, 0.35), matrix:mtx(0, 0.44, -0.55, 0.15), color:0x0a4229 },
+    // bright yellow-lime flank stripes
+    { geo:new THREE.BoxGeometry(1.19, 0.09, 0.2), matrix:mtx(0, 0.22, -0.32), color:0xd8ff38 },
+    { geo:new THREE.BoxGeometry(1.19, 0.09, 0.2), matrix:mtx(0, 0.22, 0.24), color:0xffe23a }
   ];
-  for(let k=0;k<4;k++) bodyParts.push({ geo:new THREE.ConeGeometry(0.09, 0.24, 4), matrix:mtx(0, 0.56, -0.45 + k*0.3), color:0x4d7d52 });
-  bodyParts.push({ geo:(function(){ const c = new THREE.ConeGeometry(0.28, 0.9, 5); c.rotateX(Math.PI/2); return c; })(), matrix:mtx(0, 0.2, 1.15), color:0x2f5a3b });
-  for(const sx of [-0.22, 0.22]){
-    bodyParts.push({ geo:new THREE.SphereGeometry(0.1, 7, 6), matrix:mtx(sx, 0.4, -0.62), color:0xffd23f });
-    bodyParts.push({ geo:new THREE.SphereGeometry(0.045, 5, 5), matrix:mtx(sx, 0.44, -0.69), color:0x111111 });
+  // vivid lime-yellow dorsal ridge spines
+  for(let k=0;k<6;k++) bodyParts.push({ geo:new THREE.ConeGeometry(0.12, 0.34, 4), matrix:mtx(0, 0.62, -0.6 + k*0.24), color: k%2 ? 0xecff36 : 0xc4ff24 });
+  bodyParts.push({ geo:(function(){ const c = new THREE.ConeGeometry(0.28, 0.9, 5); c.rotateX(Math.PI/2); return c; })(), matrix:mtx(0, 0.2, 1.15), color:0x0c5232 });
+  bodyParts.push({ geo:new THREE.ConeGeometry(0.09, 0.26, 4), matrix:mtx(0, 0.5, 1.02), color:0xecff36 });
+  bodyParts.push({ geo:new THREE.ConeGeometry(0.08, 0.22, 4), matrix:mtx(0, 0.42, 1.3), color:0xecff36 });
+  // glowing yellow eyes
+  for(const sx of [-0.24, 0.24]){
+    bodyParts.push({ geo:new THREE.SphereGeometry(0.13, 7, 6), matrix:mtx(sx, 0.42, -0.6), color:0xfff53a });
+    bodyParts.push({ geo:new THREE.SphereGeometry(0.06, 5, 5), matrix:mtx(sx, 0.45, -0.69), color:0x101010 });
   }
   g.add(new THREE.Mesh(mergeParts(bodyParts), obMat));
   const jawU = new THREE.Group(); jawU.position.set(0, 0.26, -0.72); g.add(jawU);
   const upParts = [
-    { geo:new THREE.BoxGeometry(0.66, 0.18, 0.95), matrix:mtx(0, -0.02, -0.42), color:0x2f5a3b },
-    { geo:new THREE.SphereGeometry(0.16, 7, 6), matrix:mtx(0, 0.06, -0.82, 0, 0, 0, 1.15, 0.55, 1.1), color:0x4d7d52 }
+    { geo:new THREE.BoxGeometry(0.68, 0.16, 0.95), matrix:mtx(0, 0.04, -0.42), color:0x1e8a4c },
+    { geo:new THREE.BoxGeometry(0.62, 0.05, 0.95), matrix:mtx(0, -0.055, -0.42), color:0xff4a2a },
+    { geo:new THREE.SphereGeometry(0.17, 7, 6), matrix:mtx(0, 0.08, -0.82, 0, 0, 0, 1.15, 0.55, 1.1), color:0x1e8a4c }
   ];
-  for(let k=0;k<4;k++) upParts.push({ geo:new THREE.ConeGeometry(0.045, 0.15, 4), matrix:mtx(-0.22 + k*0.145, -0.13, -0.68, Math.PI), color:0xffffff });
+  for(let k=0;k<5;k++) upParts.push({ geo:new THREE.ConeGeometry(0.05, k%2 ? 0.16 : 0.22, 4), matrix:mtx(-0.24 + k*0.12, -0.15, -0.64, Math.PI), color:0xffffff });
   jawU.add(new THREE.Mesh(mergeParts(upParts), obMat));
   const jawL = new THREE.Group(); jawL.position.set(0, 0.1, -0.72); g.add(jawL);
-  const loParts = [{ geo:new THREE.BoxGeometry(0.58, 0.13, 0.86), matrix:mtx(0, -0.06, -0.4), color:0x4d7d52 }];
-  for(let k=0;k<4;k++) loParts.push({ geo:new THREE.ConeGeometry(0.045, 0.13, 4), matrix:mtx(-0.22 + k*0.145, 0.05, -0.62), color:0xffffff });
+  const loParts = [
+    { geo:new THREE.BoxGeometry(0.6, 0.13, 0.86), matrix:mtx(0, -0.06, -0.4), color:0xff6636 },
+    { geo:new THREE.BoxGeometry(0.64, 0.06, 0.18), matrix:mtx(0, -0.11, -0.06), color:0x1e8a4c }
+  ];
+  for(let k=0;k<5;k++) loParts.push({ geo:new THREE.ConeGeometry(0.05, k%2 ? 0.16 : 0.21, 4), matrix:mtx(-0.24 + k*0.12, 0.075, -0.58), color:0xffffff });
   jawL.add(new THREE.Mesh(mergeParts(loParts), obMat));
   g.userData.jawU = jawU; g.userData.jawL = jawL;
+  g.add(makeFoamRing(2.15, 4.4, 0.95));
+  // face the open jaw / glowing eyes toward the approaching surfer (+z)
+  g.rotation.y = Math.PI;
   return g;
 }
 function makePillar(){
   const parts = [
-    { geo:new THREE.DodecahedronGeometry(0.95, 0), matrix:mtx(0, 0.25, 0, 0.4, 0.3, 0, 1.15, 0.6, 1.05), color:0x6d7867 },
-    { geo:new THREE.CylinderGeometry(0.62, 0.78, 1.25, 7), matrix:mtx(0, 1.05, 0, 0, 0.4, 0), color:0x8a9482 },
-    { geo:new THREE.CylinderGeometry(0.42, 0.6, 0.95, 7), matrix:mtx(0, 2.1, 0, 0, 1.1, 0), color:0x8a9482 },
-    { geo:new THREE.IcosahedronGeometry(0.62, 0), matrix:mtx(0, 2.72, 0, 0, 0.3, 0, 1.2, 0.55, 1.15), color:0x4fae3f },
-    { geo:new THREE.DodecahedronGeometry(0.42, 0), matrix:mtx(0.62, 0.5, 0.2, 0.3, 0.5, 0, 1, 0.8, 1), color:0x6d7867 }
+    { geo:new THREE.DodecahedronGeometry(0.95, 0), matrix:mtx(0, 0.25, 0, 0.4, 0.3, 0, 1.15, 0.6, 1.05), color:0xd9a85c },
+    { geo:new THREE.CylinderGeometry(0.62, 0.78, 1.25, 7), matrix:mtx(0, 1.05, 0, 0, 0.4, 0), color:0xffd98f },
+    { geo:new THREE.CylinderGeometry(0.42, 0.6, 0.95, 7), matrix:mtx(0, 2.1, 0, 0, 1.1, 0), color:0xffe7b0 },
+    // bright red warning band at the waterline + amber band near the top
+    { geo:new THREE.CylinderGeometry(0.70, 0.80, 0.30, 7), matrix:mtx(0, 1.42, 0, 0, 0.4, 0), color:0xff2f16 },
+    { geo:new THREE.CylinderGeometry(0.48, 0.58, 0.24, 7), matrix:mtx(0, 2.42, 0, 0, 1.1, 0), color:0xffb400 },
+    { geo:new THREE.IcosahedronGeometry(0.62, 0), matrix:mtx(0, 2.78, 0, 0, 0.3, 0, 1.2, 0.55, 1.15), color:0x6fe04a },
+    { geo:new THREE.DodecahedronGeometry(0.42, 0), matrix:mtx(0.62, 0.5, 0.2, 0.3, 0.5, 0, 1, 0.8, 1), color:0xd9a85c }
   ];
-  return new THREE.Mesh(mergeParts(parts), obMat);
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(mergeParts(parts), obMat));
+  g.add(makeFoamRing(3.0, 3.0, 0.95));
+  return g;
 }
 function makeRamp(){
   const W = 2.9, L = 4.8, H = 1.35, hw = W/2, hl = L/2;
@@ -1859,7 +2013,7 @@ function placeObstacle(kind, z, offset, width, alignLanes){
   ob.x = riverX(z) + offset;
   ob.mesh.position.set(ob.x, 0.06, z);
   ob.mesh.visible = true;
-  if(kind === 'trunk'){ ob.w = width; ob.h = 0.9; ob.lz = 0.62; ob.mesh.scale.set(width, 1, 1); ob.mesh.rotation.y = (Math.random()-0.5)*0.06; }
+  if(kind === 'trunk'){ ob.w = width; ob.h = 0.9; ob.lz = 0.62; ob.mesh.scale.set(width, 1, 1); ob.mesh.rotation.y = (Math.random() < 0.5 ? -1 : 1) * 0.2; }
   else if(kind === 'croc'){ ob.w = 1.45; ob.h = 0.95; ob.lz = 1.35; ob.align = alignLanes; }
   else { ob.w = 1.7; ob.h = 2.75; ob.lz = 0.95; }
 }
@@ -1953,6 +2107,7 @@ function resetRun(){
   spawnZ = -46; prevFree = [1]; nextPowerDist = 210 + Math.random()*60; powerFlip = 0;
   runTime = 0;
   bankCur = 0; tiltCur = 0;
+  Sound.setBpmTarget(MUSIC_BPM_MIN, true);
   player.gliderScale = 0; player.gliderGroup.visible = false;
   player.boardScale = 1; player.boardGroup.visible = true; player.boardGroup.scale.setScalar(1);
   playerRoot.rotation.set(0, 0, 0);
@@ -1980,6 +2135,7 @@ function goHome(){
   refreshHome();
   Sound.loops(0.05, 0);
   Sound.setMusicMode('home');
+  Sound.setBpmTarget(MUSIC_BPM_MIN, true);
   if(pgReady) pgInterstitialMaybe('home');
 }
 function resetAttract(){
@@ -2022,6 +2178,7 @@ function crash(){
   shake = 0.7;
   combo = 1; boostTimer = 0;
   Sound.splash(); Sound.loops(0, 0); Sound.setMusicMode('over');
+  Sound.setBpmTarget(MUSIC_BPM_MIN);
   splashBurst(playerX, playerZ, true);
   updateShieldVisual();
   const finalScore = Math.floor(points);
@@ -2377,6 +2534,8 @@ function updatePlaying(dt){
   distance += speed * dt;
   playerZ -= speed * dt;
   points += speed * dt * 0.5 * (1 + 0.12*(combo-1));
+  // music tempo climbs smoothly with distance / speed (114 → 160 BPM, 162 while boosting)
+  Sound.setBpmTarget(musicBpmFor(distance, speed, boostTimer > 0));
 
   if(boostTimer > 0) boostTimer -= dt;
   if(comboTimer > 0){ comboTimer -= dt; if(comboTimer <= 0 && combo > 1){ combo = 1; comboTimer = 0; } }
@@ -2652,7 +2811,7 @@ function frame(now){
 
   waterUniforms.uTime.value = time;
   sky.position.copy(camera.position);
-  sunSprite.position.set(camera.position.x - 64, 44, camera.position.z - 430);
+  pixelSun.update();
 
   if(state === 'playing'){
     updatePlaying(dt);
@@ -2737,8 +2896,19 @@ window.__JSS = {
     }
   },
   crash: function(){ crash(); },
+  obstacleRow: function(){
+    ['trunks','crocs','pillars','ramps','rings','powerups'].forEach(function(k){ pools[k].forEach(function(o){ if(o.active && o.z < playerZ + 8 && o.z > playerZ - 210) release(o); }); });
+    for(let i=0;i<COIN_CAP;i++){ if(coins[i].active && coins[i].z < playerZ + 8 && coins[i].z > playerZ - 210) releaseCoin(coins[i]); }
+    spawnZ = playerZ - 240;
+    placeObstacle('trunk', playerZ - 10.5, -2.0, 2.55);
+    placeObstacle('croc', playerZ - 11, 2.05, 1.45);
+    placeObstacle('pillar', playerZ - 16.5, 0, 1.7);
+    invuln = 30;
+    return true;
+  },
   grantCoins: function(n){ save.coins += (n||0); persist(); refreshHome(); renderShop(); },
   setScore: function(v){ points = v||0; },
+  setRun: function(d, spd){ distance = Math.max(0, +d || 0); if(spd) speed = +spd; invuln = Math.max(invuln, 6); },
   setLane: function(i){ laneIdx = clamp(i, 0, 2); targetX = LANES[laneIdx]; },
   setTime: function(t){ time = t; }
 };
